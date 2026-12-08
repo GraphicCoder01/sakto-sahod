@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f5c4d">
+  <title>Sahod Sakto</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="login-page">
+  <main class="login">
+    <div class="login-brand">
+      <div class="logo" aria-hidden="true">₱</div>
+      <h1 id="appName">Sahod Sakto</h1>
+      <p>Attendance to payroll to payout, for small businesses across the Philippines. Workers can get pay they have already earned before payday.</p>
+    </div>
+
+    <div id="setup" class="card hidden">
+      <h3>Setup needed</h3>
+      <p>Open <code>js/config.js</code> and paste your Supabase project URL and anon key. See <code>README.md</code>.</p>
+    </div>
+
+    <form id="loginForm" class="card stack" autocomplete="on">
+      <h3>Sign in</h3>
+      <label class="field"><span>Email</span><input id="email" type="email" required autocomplete="username"></label>
+      <label class="field"><span>Password</span><input id="password" type="password" required autocomplete="current-password"></label>
+      <button class="btn primary block" type="submit">Sign in</button>
+      <details class="demo">
+        <summary>Demo accounts</summary>
+        <div class="chips">
+          <button type="button" class="chip" data-email="nena@example.com">Owner · Nena</button>
+          <button type="button" class="chip" data-email="ramon@example.com">Worker · Ramon</button>
+          <button type="button" class="chip" data-email="analyn@example.com">Worker · Analyn</button>
+          <button type="button" class="chip" data-email="liza@example.com">New worker · Liza</button>
+        </div>
+        <p class="fine">Fictional people. The password is in the team's README.</p>
+      </details>
+    </form>
+    <p class="fine center">Demo build · payouts are simulated · <a href="privacy.html">Privacy Notice</a></p>
+  </main>
+
+  <script type="module">
+    import { configured } from './js/supabase.js';
+    import { APP_NAME } from './js/config.js';
+    import { signIn, routeForRole } from './js/auth.js';
+    import { toast, busy } from './js/ui.js';
+
+    document.getElementById('appName').textContent = APP_NAME;
+    document.title = APP_NAME;
+    const form = document.getElementById('loginForm');
+    if (!configured) {
+      document.getElementById('setup').classList.remove('hidden');
+      form.classList.add('hidden');
+    } else {
+      routeForRole().then((to) => { if (to) location.href = to; }).catch(() => {});
+      document.querySelectorAll('[data-email]').forEach((b) => b.addEventListener('click', () => {
+        document.getElementById('email').value = b.dataset.email;
+        document.getElementById('password').focus();
+      }));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        busy(form.querySelector('button[type=submit]'), async () => {
+          const to = await signIn(document.getElementById('email').value.trim(), document.getElementById('password').value);
+          if (to) location.href = to;
+        });
+      });
+    }
+  </script>
+</body>
+</html>

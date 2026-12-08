@@ -1,0 +1,96 @@
+# Sahod Sakto (working name)
+
+Selfie + GPS attendance → payroll (SSS, PhilHealth, Pag-IBIG, withholding) → payout to GCash / Maya / bank, plus **Sahod Agad** (earned-wage access) for micro and small employers anywhere in the Philippines. Launch market and demo data: Ilocos Sur. SLU Module 6 final project.
+
+**Stack:** plain HTML/CSS/JS (no build) on Vercel · Supabase (Auth, Postgres, Storage, Row Level Security).
+**Payouts are simulated** and labelled as such everywhere. No real money moves.
+
+---
+
+## Setup (about 20 minutes)
+
+### 1. Supabase
+1. Create a project at supabase.com (region: Singapore). Save the database password somewhere private.
+2. **Authentication → Users → Add user → Create new user**, tick **Auto Confirm User**, and create these four with the same demo password:
+   - `nena@example.com` (owner)
+   - `ramon@example.com` (worker, ready for Sahod Agad)
+   - `analyn@example.com` (worker, ready)
+   - `liza@example.com` (new worker: shows consent + ID onboarding)
+3. **SQL Editor**: paste and run each file in this order:
+   1. `supabase/schema.sql`
+   2. `supabase/functions.sql`
+   3. `supabase/rls.sql`
+   4. `supabase/seed.sql`
+4. **Project Settings → API**: copy the Project URL and the `anon` `public` key into `js/config.js`.
+
+> Never put the `service_role` key or the database password in the code, the repo or a chat.
+
+**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting.
+
+**Reset the demo any time:** run `supabase/seed.sql` again. It rebuilds the business, the current cutoff and attendance relative to today's date.
+
+### 2. GitHub + Vercel
+1. Push this folder to a new GitHub repo.
+2. vercel.com → Add New Project → import the repo. Framework preset: **Other**. No build command, output directory: root. Deploy.
+3. Open the `https://….vercel.app` link **on a phone**. Camera and GPS only work over HTTPS (Vercel gives you that).
+
+### 3. Run the tests
+```
+node tests/payroll.test.mjs
+```
+Hand-checked payroll cases plus 2,000 random cases for the settlement invariant.
+
+---
+
+## Demo script (fits in about 4 minutes of the 12)
+
+| # | Who | Do | What it proves |
+|---|---|---|---|
+| 1 | Liza (new worker) | Sign in → consent screen → tick the three required items → Clock in (selfie + location) | Privacy by design (RA 10173), selfie + GPS, geofence |
+| 2 | Ramon | Sahod Agad tab → shows ₱ available and "How is this computed?" → enter ₱1,000 → Review | Earned-to-date, employer cap, fee and payday deduction shown **before** confirm (RA 11765 / Circ. 1160) |
+| 3 | Ramon | Confirm (tap twice fast) → receipt with SIM-EWA reference | Idempotency: one payout only; labelled simulated |
+| 4 | Nena (owner) | Home → Overtime → approve the pending request | Human in the loop; only approved OT is paid |
+| 5 | Nena | Attendance → Jomar's "Outside area" punch → Selfie | Geofence flag, owner review |
+| 6 | Nena | Payroll → preview table → tap Ramon's row (formulas) → Lock payroll → Pay out (simulated) | Statutory deductions, EWA recovered, invariant ✓, settlement |
+| 7 | Ramon | Payslip tab → tap any line for its formula | Explainability (BSP STARS) |
+
+Tips:
+- **Workplace location:** owner → Attendance → *Workplace & geofence* → stand at the venue → **Use my current location** → Save. New clock-ins are then checked against that spot. (Re-running `seed.sql` puts it back in Vigan.)
+- To show a **late** clock-in live, open Team as the owner and set the worker's schedule start to ~15 minutes before your slot.
+- After step 6 the cutoff is paid. Press **Start next cutoff** before another rehearsal, or just re-run `seed.sql`.
+- Liza's payout account change triggers a **24-hour cooling-off** (anti-mule rule) and a Flag. Use Ramon for the withdrawal demo.
+- Seeded punches have no selfie image ("seeded demo data"); live punches do.
+
+---
+
+## What enforces what
+
+| Rule | Where |
+|---|---|
+| Geofence (with up to 50 m GPS-error tolerance), late minutes, OT detection (server time, Asia/Manila) | `punch()` in `functions.sql` |
+| Owner edits a clock-in or clock-out, adds a missed punch, marks an outside punch as checked: reason required, original time kept, blocked once the cutoff is locked, changed OT goes back for approval | `correct_punch()`, `add_punch()` |
+| Workplace pin and radius, Philippines-only bounds, audited | `set_workplace()` |
+| EWA limit: `floor((earned − est. deductions) × cap%) − already withdrawn`, KYC tier cap (tier 1: ₱2,000/cutoff), per-request max, cooling-off, consent | `ewa_quote()` / `request_ewa()` |
+| One payout per idempotency key | unique index + `request_ewa()` / `settle_period()` |
+| EWA recovered amount taken from the ledger, not the browser; `gross − deductions − EWA = net` | `lock_period()` / `settle_period()` |
+| Each person sees only their rows; owner sees only their business; selfies private | `rls.sql` |
+| Statutory rates as data, with sources | `contribution_tables` (seeded in `seed.sql`) |
+| Corrections, approvals, KYC, payouts logged; no update/delete on the log | `audit_log` |
+| Rule-based AML flags reviewed by a person | `risk_flags`, owner Flags tab |
+
+## Rates loaded (check before the pitch)
+- SSS: 15% of MSC (5% employee), MSC ₱5,000 to ₱35,000, unchanged for 2026.
+- PhilHealth: 5% of basic, floor ₱10,000, ceiling ₱100,000, split 50/50.
+- Pag-IBIG: 2% employee, fund salary capped at ₱10,000.
+- BIR: TRAIN semi-monthly table from 2023; minimum wage earners exempt.
+- Minimum wage is per region (one Regional Wage Board per region); rates are set per worker, so any region works. Demo business uses Region I minimum wage, non-agri with fewer than 10 workers: ₱480/day (WO RB 1-24, from 19 Nov 2025). **A new Region I wage order takes effect 14 Dec 2026**: update rates for cutoffs that include it.
+- OT at 125% of the hourly rate (ordinary day). Holiday and rest-day rules are not built (P2).
+
+## Known simplifications (say these honestly in Q&A)
+- Payout, KYC verification and selfie checks are **simulated**. Production: licensed payout partner (EMI/bank) and e-KYC partner, called from a server-side function.
+- Contributions use a monthly basis of daily rate × 26 and are split across the two cutoffs; monthly-rate staff get half the monthly rate per cutoff (absences not deducted yet).
+- Selfie retention (90 days) is a stated policy; the automatic delete job is not built.
+- No face recognition or liveness (buddy-punching risk is handled by owner review + geofence).
+
+## Tools used (for the slide and proposal)
+Supabase (database, auth, storage, security rules) · Vercel (hosting) · HTML/CSS/JavaScript · Claude (AI assistant, used to help write code and docs; all figures checked by the team).
