@@ -1,5 +1,5 @@
 -- =====================================================================
--- Sahod Sakto · seed.sql  (run 4 of 4; re-run any time to RESET the demo)
+-- Sahod Sakto · seed.sql  (run LAST, after migrations/003; re-run any time to RESET the demo)
 --
 -- BEFORE running: create these 4 users in Supabase → Authentication → Users
 -- → "Add user" → "Create new user", tick "Auto Confirm User":
@@ -36,7 +36,7 @@ declare
   v_ref    date := v_today - 4;      -- the cutoff we demo always has a few days of history
   v_start  date; v_end date; v_period uuid;
   v_lat    float8 := 17.57472;  v_lng float8 := 120.38694;   -- Plaza Burgos area, Vigan City
-  emp      record; d date; i int := 0;
+  emp      record; d date; i int := 0; v_wp uuid;
   v_in     time; v_out time; v_late int; v_ot int; v_in_id uuid; v_out_id uuid; v_off int; v_far boolean;
 begin
   select id into v_owner  from auth.users where email = 'nena@example.com';
@@ -59,6 +59,9 @@ begin
       'Compliance officer (team member, TBD)', 'Data Protection Officer (team member, TBD)',
       'support@sahodsakto.example · 0917 555 0100');
 
+  insert into public.workplaces (business_id, name, lat, lng, radius_m)
+  values (v_biz, 'Kusina (Plaza Burgos, Vigan)', v_lat, v_lng, 150) returning id into v_wp;
+
   insert into public.profiles (user_id, role, business_id, full_name) values
     (v_owner,  'owner',  v_biz, 'Nena Quilala'),
     (v_ramon,  'worker', v_biz, 'Ramon Bareng'),
@@ -79,6 +82,9 @@ begin
     (v_biz, null,     'Grace Ponce',      'Dishwasher',           'daily',   480, '09:00', '18:00', true,  'maya',  '09475550563', null, 1, 'postal',  '3308', 'simulated', now() - interval '20 days'),
     (v_biz, null,     'Noel Ragasa',      'Delivery rider',       'daily',   480, '10:00', '19:00', true,  'gcash', '09155550694', null, 1, 'drivers_license', '5561', 'simulated', now() - interval '20 days'),
     (v_biz, null,     'Rowena Agbayani',  'Operations supervisor','monthly', 24000,'08:00', '17:00', false, 'bank',  '0001234567891', 'Landbank', 2, 'passport', '8821', 'simulated', now() - interval '20 days');
+
+  update public.employees set workplace_id = v_wp where business_id = v_biz;
+  update public.employees set workplace_id = null, roaming = true where business_id = v_biz and full_name = 'Noel Ragasa';
 
   -- consents for the two "ready" workers (Liza onboards live)
   insert into public.consents (user_id, purpose, notice_version, granted_at)
@@ -108,18 +114,18 @@ begin
         v_far  := (emp.full_name = 'Jomar Tabios' and d = v_start + 1);
 
         insert into public.attendance_logs (employee_id, business_id, type, ts, work_date, lat, lng, accuracy_m,
-            distance_m, within_geofence, late_min, status)
+            distance_m, within_geofence, late_min, status, workplace_id, roaming)
         values (emp.id, v_biz, 'in', (d + v_in) at time zone 'Asia/Manila', d,
             v_lat + case when v_far then 0.0102 else 0.0002 * (v_off - 4) end, v_lng + 0.0001 * v_off, 12,
             round(public.distance_m(v_lat, v_lng, v_lat + case when v_far then 0.0102 else 0.0002 * (v_off - 4) end,
                                     v_lng + 0.0001 * v_off)::numeric, 1),
-            not v_far, v_late, case when v_far then 'flagged' else 'ok' end)
+            not v_far, v_late, case when v_far then 'flagged' else 'ok' end, v_wp, emp.roaming)
         returning id into v_in_id;
 
         insert into public.attendance_logs (employee_id, business_id, type, ts, work_date, lat, lng, accuracy_m,
-            distance_m, within_geofence, ot_min, status)
+            distance_m, within_geofence, ot_min, status, workplace_id, roaming)
         values (emp.id, v_biz, 'out', (d + v_out) at time zone 'Asia/Manila', d,
-            v_lat + 0.0001, v_lng - 0.0001, 10, 15.6, true, v_ot, 'ok')
+            v_lat + 0.0001, v_lng - 0.0001, 10, 15.6, true, v_ot, 'ok', v_wp, emp.roaming)
         returning id into v_out_id;
 
         if v_ot > 0 then
@@ -134,6 +140,12 @@ begin
       d := d + 1;
     end loop;
   end loop;
+
+  -- a new hire with a pending invite (owner sees the code in Team → Joy → Show invite)
+  insert into public.employees (business_id, full_name, position, pay_basis, rate, sched_start, sched_end, is_mwe,
+      workplace_id, invite_code, invite_expires_at)
+  values (v_biz, 'Joy Ancheta', 'Server (new hire)', 'daily', 480, '10:00', '19:00', true, v_wp,
+      public._new_invite_code(), now() + interval '7 days');
 
   raise notice 'Seeded Kusina ni Manang Nena: cutoff % to %', v_start, v_end;
 end $$;

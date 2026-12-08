@@ -28,10 +28,14 @@ export function dailyRate(emp, biz) {
   return round2((Number(emp.rate) * 12) / (biz.days_per_year || 313));
 }
 
-/** Monthly basis used for statutory contributions. */
-export function monthlyBasis(emp, biz) {
+/**
+ * Monthly basis used for statutory contributions.
+ * Monthly-rate: the monthly rate. Daily-rate: what this cutoff actually paid in basic × 2
+ * (two cutoffs a month), so a worker who started mid-cutoff is not charged a full month.
+ */
+export function monthlyBasis(emp, biz, cutoffBasic) {
   if (emp.pay_basis === 'monthly') return Number(emp.rate);
-  return Number(emp.rate) * (biz.est_days_per_month || 26);
+  return Math.round(Number(cutoffBasic) * 2 * 100) / 100;
 }
 
 /** SSS employee share per MONTH. MSC = compensation rounded to the ₱500 bracket, clamped. */
@@ -86,7 +90,7 @@ export function computeItem({ employee, business, tables, days, lateMin, otMin, 
   const otC = toCents((otMin / 60) * (daily / 8) * mult);
   const grossC = basicC - lateC + otC;
 
-  const monthly = monthlyBasis(employee, business);
+  const monthly = monthlyBasis(employee, business, fromCents(basicC));
   const sss = sssMonthly(monthly, tables.sss);
   const ph = philhealthMonthly(monthly, tables.philhealth);
   const pi = pagibigMonthly(monthly, tables.pagibig);
@@ -109,7 +113,7 @@ export function computeItem({ employee, business, tables, days, lateMin, otMin, 
       : `Monthly ${peso(toCents(employee.rate))} ÷ 2 = ${peso(basicC)}`,
     late: `${lateMin} min × (${peso(toCents(daily))} ÷ 480 min) = ${peso(lateC)}`,
     ot: `${otMin} approved min ÷ 60 × (${peso(toCents(daily))} ÷ 8 h) × ${mult} = ${peso(otC)}`,
-    monthly_basis: `${employee.pay_basis === 'daily' ? `${peso(toCents(daily))} × ${business.est_days_per_month || 26} days` : 'Monthly rate'} = ${peso(toCents(monthly))}`,
+    monthly_basis: `${employee.pay_basis === 'daily' ? `basic this cutoff ${peso(basicC)} × 2` : 'monthly rate'} = ${peso(toCents(monthly))}`,
     sss: `MSC ${peso(toCents(sss.msc))} × ${tables.sss.ee_rate * 100}% = ${peso(toCents(sss.ee))}/month ÷ 2 = ${peso(sssC)}`,
     philhealth: `${peso(toCents(ph.base))} × ${tables.philhealth.rate * 100}% × ${tables.philhealth.ee_share * 100}% = ${peso(toCents(ph.ee))}/month ÷ 2 = ${peso(phC)}`,
     pagibig: `${peso(toCents(pi.base))} × ${pi.rate * 100}% = ${peso(toCents(pi.ee))}/month ÷ 2 = ${peso(piC)}`,
@@ -153,6 +157,9 @@ export function checkInvariant(item) {
  */
 export function buildPayroll({ employees, business, tables, logs, ots, ewas }) {
   return employees.filter((e) => e.active !== false).map((e) => {
+    const worked = new Set(logs.filter((l) => l.employee_id === e.id && l.type === 'in').map((l) => l.work_date)).size;
+    // daily-rate worker with no attendance this cutoff (e.g. a new hire not started yet): no payroll line
+    if (e.pay_basis === 'daily' && worked === 0) return null;
     const ins = logs.filter((l) => l.employee_id === e.id && l.type === 'in');
     const days = new Set(ins.map((l) => l.work_date)).size;
     const lateMin = ins.reduce((s, l) => s + (l.late_min || 0), 0);
@@ -161,5 +168,5 @@ export function buildPayroll({ employees, business, tables, logs, ots, ewas }) {
     const ewaDue = ewas.filter((w) => w.employee_id === e.id && w.status === 'disbursed')
       .reduce((s, w) => s + Number(w.amount) + Number(w.fee), 0);
     return { ...computeItem({ employee: e, business, tables, days, lateMin, otMin, ewaDue }), full_name: e.full_name };
-  });
+  }).filter(Boolean);
 }

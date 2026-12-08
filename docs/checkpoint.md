@@ -4,7 +4,7 @@
 
 **Project:** Earned-Wage Payroll App for Micro-Employers (nationwide; launch market Ilocos Sur) · Module 6 Final Project, SLU
 **Stack:** Vercel + Supabase + HTML/CSS/JS (no build step)
-**Last updated:** 8 Dec 2026 · **Checkpoint:** CP-001 (P0 app code written and tested locally; not yet deployed)
+**Last updated:** 8 Dec 2026, 3 PM · **Checkpoint:** CP-005 (Add worker + invites and multiple workplaces built and tested locally; to deploy; non-app deliverables not started)
 **Due:** 9 Dec 2026 (see risk R1)
 
 ---
@@ -13,16 +13,32 @@
 
 | Item | State |
 |---|---|
-| Concept | Locked |
-| Name | **Not locked.** Code uses "Sahod Sakto" (EWA feature: "Sahod Agad"); change `APP_NAME` / `EWA_NAME` in `js/config.js` and the `<title>` tags |
-| `plan.md` | Done |
-| `progress.xlsx` | Updated to CP-001 (code tasks marked Done or In progress) |
-| App code (Phases 1 to 5, most of 6 and the in-app part of 7) | **Written.** SQL tested against a local Postgres 16 with Supabase stubs; UI driven end to end in headless Chrome with zero console errors; payroll unit tests pass |
-| Supabase project / Vercel project / GitHub repo | **Not created** (needs the team's accounts; steps in `README.md`, ~20 min) |
-| Real-phone test (camera + GPS over HTTPS) | Not done |
-| Interviews, business model, proposal, deck | Not started |
+| Concept | **Locked**: nationwide, launch market Ilocos Sur (D12). Reframed §1 in plan.md |
+| Name | **Not locked.** App uses "Sahod Sakto" (EWA: "Sahod Agad") |
+| App | **Live at https://sakto-sahod.vercel.app** (repo GraphicCoder01/sakto-sahod, private) |
+| Supabase | Project PayrollApp: schema, functions, rls, seed **and migration 002** run; 4 demo users |
+| Tested live | Owner (OT approve, geofence flag, payroll lock + pay out), Ramon EWA ₱1,000 (SIM-EWA ref), Liza clock-in on Android phone (camera + GPS). Migration 002 UI confirmed on phone (Edit on clock-outs, + Add punch, Workplace card) |
+| Not yet tested live | Saving a clock-out edit, adding a punch, setting the workplace from the phone |
+| Self-service onboarding | **Built (to deploy):** + Add worker with invite code and sign-up, several workplaces, per-worker workplace, roaming workers (migration 003). **Still missing:** owner self-sign-up (option C, roadmap slide) |
+| Security clean-up | **Open (T120, T122):** Supabase password, `sb_secret_` key, legacy JWT secret and a GitHub token were pasted in chat → rotate/revoke all |
+| Interviews, business model, proposal, deck, backup recording | **Not started** |
 
-**Current phase:** 6 (deploy + phone test). In parallel: 7.4 memo, 8, 9, 10, 11.
+### 1a. Owner onboarding: what exists vs. the intended flow
+
+| Step | In app now? |
+|---|---|
+| Set workplace pin + radius (Attendance → Workplace & geofence) | Yes |
+| Edit worker rate, schedule, MWE flag (Team) | Yes |
+| Owner creates own account + business | No (created in Supabase by hand) → roadmap slide |
+| Owner adds a worker and invites them | **Yes (003):** Team → + Add worker → code + message to copy/share/SMS; worker joins on the sign-in page |
+| Several workplaces; assign workers to sites | **Yes (003):** Attendance → Workplaces; Team → worker → Workplace |
+| "Roaming" workers with no geofence (riders, field staff) | **Yes (003):** Workplace = Roaming (Noel in the seed) |
+
+**Intended flow (use in proposal + Q&A):** (1) owner signs up: business name, address, permit/DTI/SEC no., TIN (employer KYC via partner); (2) adds each workplace by standing there → "Use my current location" or dropping a pin; radius by type (shop 100–150 m, resort 300–500 m, construction per project); (3) adds workers: name, position, rate (checked against the region's minimum wage), schedule, assigned workplace(s), or "roaming"; (4) app issues an invite link/QR + 6-digit code by SMS/Messenger; worker sets a password, consents, verifies ID, adds GCash/Maya/bank (the existing Liza flow); (5) owner sets cutoff, grace period, Sahod Agad rules; first cutoff opens. No smartphone: shared tablet at the site or owner "+ Add punch".
+
+**Build options (A and B done in CP-005; C left as roadmap):** A. Team → "+ Add worker" with invite code (~1–1.5 h) · B. Multiple workplaces + per-worker assignment + roaming (~1 h) · C. Owner self-sign-up wizard (~1 h). Recommended: A (+B if time), C as a roadmap slide.
+
+**Current phase:** app done; now 8 (interviews), 9 (numbers), 10 (proposal), 11/12 (deck, recording, Q&A).
 
 ---
 
@@ -41,6 +57,11 @@
 | D9 (new) | EWA fee (₱25 placeholder) is **added to the payday deduction**, not taken from the amount sent: matches the ₱1,000 + ₱15 = ₱1,015 disclosure pattern. Payroll payout fee (₱10) is charged to the employer | Transparent pricing; **VERIFY V3** (fee deducted from wages) |
 | D10 (new) | Workers without a payout account get a "held" payroll payout (status pending) instead of blocking the whole payroll run | Demo robustness; real-world fallback is cash |
 | D12 (new) | **Scope is nationwide**; Ilocos Sur is the launch market and demo data. Rates, schedules, geofence and location are per business/worker, so no code is region-specific | Bigger market for the pitch; one focused channel still satisfies the GTM rubric |
+| D13 (new) | Owner can **edit clock-in and clock-out**, **add a missed punch** ("Manual entry", no selfie/GPS), mark an outside punch as **checked** (distance kept), and **set the workplace** pin + radius from the phone. Reason required, original time kept, audit-logged, blocked after lock; a changed OT returns to pending | Real owners need to fix forgotten or wrong punches without erasing evidence |
+| D14 (new) | Geofence tolerates up to **50 m** of reported GPS error | Indoor phone GPS is often 20 to 50 m off; avoids false "Outside area" |
+| D15 (new) | Updates must be pushed to the branch Vercel deploys (Production Branch setting) | Earlier updates went to another branch and never reached the live site |
+| D16 (new) | Statutory contributions for **daily-rate** staff use **this cutoff's basic × 2** as the monthly basis (was daily rate × 26). Daily-rate staff with **zero days** get no payroll line | A new hire or part-cutoff worker was charged a full month and could go negative; full-cutoff results are unchanged (13 days × ₱480 → ₱12,480 basis) |
+| D17 (new) | Invites: one-use 8-character code, 7 days, linked by a trigger on sign-up; `check_invite` callable before sign-in but only returns business name + first name | Lets workers self-onboard without the owner handling passwords |
 | D11 (new) | Payout-account change → 24 h cooling-off + flag; withdrawal within 72 h of a change → flag | AMLC mule pattern; AFASA |
 
 ---
@@ -58,6 +79,10 @@
 | R7 | Interviews | Not started |
 | R8 | Buddy punching | Selfie + geofence + owner review; production uses partner liveness |
 | R9 (new) | **Region I wage order effective 14 Dec 2026** (reported ₱545 for ≥10 workers; figure for <10 workers to verify) | Seed uses ₱480 (current, <10 workers). If the demo cutoff spans 14 Dec, mention it; update rates via Team tab |
+| R11 (new) | **Leaked credentials** (Supabase password, sb_secret key, JWT secret, GitHub token) | Rotate/revoke today (T120, T122). App only needs the publishable key |
+| R12 (new) | Re-running `seed.sql` moves the workplace back to Vigan | On demo day: seed → set workplace from the phone at the venue → test punch → seed + set workplace again (T121) |
+| R13 (new) | Panel asks "how does a new owner set this up?" | A + B built; show the 5-step flow (§1a) with owner sign-up as roadmap |
+| R14 (new) | Supabase **Confirm email** on → workers can't sign in until they click the email link; built-in mailer sends only a few per hour | Turn Confirm email off for the demo (README) |
 | R10 (new) | Demo state | After paying a cutoff, EWA is closed until "Start next cutoff". Re-run `seed.sql` before each rehearsal and before the slot |
 
 ### VERIFY list
@@ -72,11 +97,12 @@
 
 ## 4. Next actions (in order)
 
-1. Confirm slot, deadline, team roles; pick the name (or keep "Sahod Sakto").
-2. Follow `README.md`: Supabase project → 4 demo users → run 4 SQL files → paste URL + anon key in `js/config.js` → GitHub → Vercel.
-3. Real-phone test: Liza onboarding + clock-in; Ramon withdrawal; owner payroll lock + pay out.
-4. Record the backup screen capture of the README demo script.
-5. In parallel: interviews (Phase 8), numbers + BMC (Phase 9), regulatory memo (7.4), proposal (10), deck (11).
+1. **Security (10 min):** revoke the GitHub token; change the Supabase password; delete the `sb_secret_` key; rotate the legacy JWT secret.
+2. **Deploy CP-005:** run `migrations/003_workers_invites_workplaces.sql`, then the **new `seed.sql`**; Auth → Email → Confirm email **off**; push the changed app files (index.html, js/owner.js, js/worker.js, js/auth.js, js/payroll.js, js/payslip.js, css/app.css).
+3. **Test live:** Nena → Team → + Add worker → copy invite → open link on a phone → join → consent → clock in. Set each workplace from the phone at the site.
+4. **Confirm deadline and slot**; lock the name.
+5. **Backup screen recording**, then re-run `seed.sql`.
+6. **Interviews** → **numbers + BMC** → **proposal** → **deck (incl. onboarding slide, T129)** → Q&A rehearsal.
 
 ---
 
@@ -91,7 +117,7 @@
 
 ## 6. Resume prompt (paste into a new chat)
 
-> I'm building the EWA payroll app for micro and small employers across the Philippines (launch market Ilocos Sur) (see attached `plan.md`, `progress.xlsx`, `checkpoint.md`). Stack: Vercel + Supabase + HTML/CSS/JS. We are at checkpoint CP-001: app code is written (repo zip attached if needed). Continue with section 4. Keep it aligned to plan.md section 6 and mark anything unverified as VERIFY.
+> I'm building the EWA payroll app for micro and small employers across the Philippines (launch market Ilocos Sur) (see attached `plan.md`, `progress.xlsx`, `checkpoint.md`). Stack: Vercel + Supabase + HTML/CSS/JS. We are at checkpoint CP-005: the app is live at sakto-sahod.vercel.app (repo zip attached if needed); remaining work is interviews, numbers, proposal, deck. Continue with section 4. Keep it aligned to plan.md section 6 and mark anything unverified as VERIFY.
 
 ---
 
@@ -102,6 +128,8 @@ index.html  worker.html  owner.html  privacy.html  vercel.json  README.md
 css/app.css
 js/config.js supabase.js auth.js ui.js consent.js attendance.js ewa.js payout.js payroll.js payslip.js worker.js owner.js
 supabase/schema.sql functions.sql rls.sql seed.sql
+supabase/migrations/002_edit_punches_and_workplace.sql
+supabase/migrations/003_workers_invites_workplaces.sql
 tests/payroll.test.mjs
 docs/plan.md checkpoint.md
 ```
@@ -113,3 +141,6 @@ docs/plan.md checkpoint.md
 | CP-000 | 8 Dec 2026 | Created plan.md, progress.xlsx, checkpoint.md. No code. |
 | CP-001 | 8 Dec 2026 | Wrote the full P0 app plus several P1 items (payslip formulas, attendance correction with audit, EWA settings, fee ledger, AML flags + cooling-off, KYC tiers, owner dashboard). Verified: SQL on local Postgres 16, payroll tests (10 groups incl. 2,000-case invariant), headless-Chrome walkthrough of every screen. Loaded 2026 statutory rates with sources. Added decisions D7 to D11, risks R9 and R10. |
 | CP-002 | 8 Dec 2026 | Deployed to sakto-sahod.vercel.app; full demo passed on the live site and on an Android phone. Scope nationwide (D12). Migration 002: owner can edit clock-in **and** clock-out, add a missed punch ("Manual entry"), mark an outside punch as checked (location kept), set the workplace from their phone's GPS with a radius; 50 m GPS-error tolerance; helper functions and `write_audit` no longer callable directly by users (closed a hole where any signed-in user could write audit entries). |
+| CP-003 | 8 Dec 2026 | Migration 002 run on Supabase; new owner.js/worker.js/app.css live after fixing the deploy (updates now reach the branch Vercel deploys). Phone shows Edit on clock-outs, + Add punch and the Workplace card. Added D13 to D15, R11, R12. Open: credential rotation, all non-app deliverables. |
+| CP-004 | 8 Dec 2026 | Logged the owner-onboarding gap (§1a): no owner sign-up, no add-worker/invite, single workplace, no roaming workers. Wrote the intended 5-step flow for the proposal/Q&A and three build options (A/B/C). Added R13 and tracker tasks T126 to T129. |
+| CP-005 | 8 Dec 2026 | Built options A + B (migration 003): Team → + Add worker with one-use invite code (copy/share/SMS), worker joins from the sign-in page and lands in consent + KYC; several workplaces per business with per-worker assignment and roaming workers; seed adds a workplace, roaming rider Noel and a pending invite for Joy Ancheta. Contributions for daily-rate staff now use actual cutoff pay × 2 (D16); zero-day staff get no payroll line. Tested: fresh install + upgrade path on local Postgres, anon/worker permission checks, sign-up trigger, headless-browser run of add worker → invite → join → consent → clock-in, regression of EWA and payroll flows; 12 payroll test groups pass. Added D16, D17, R14. |

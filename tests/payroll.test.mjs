@@ -60,11 +60,12 @@ test('Ramon: daily ₱480, MWE, 6 days, 22 min late, 60 min approved OT, ₱1,02
   });
   // basic 6 × 480 = 2,880; late 22 × 1.00 = 22; OT 1 h × 60 × 1.25 = 75; gross 2,933
   assert.equal(it.basic, 2880); assert.equal(it.late_ded, 22); assert.equal(it.ot_pay, 75); assert.equal(it.gross, 2933);
-  // monthly basis 12,480: SSS 625/2 = 312.50; PhilHealth 312/2 = 156; Pag-IBIG 200/2 = 100
-  assert.equal(it.sss, 312.5); assert.equal(it.philhealth, 156); assert.equal(it.pagibig, 100);
+  // monthly basis = basic 2,880 × 2 = 5,760: SSS MSC 6,000 × 5% = 300/2 = 150;
+  // PhilHealth floor 10,000 × 2.5% = 250/2 = 125; Pag-IBIG 5,760 × 2% = 115.20/2 = 57.60
+  assert.equal(it.sss, 150); assert.equal(it.philhealth, 125); assert.equal(it.pagibig, 57.6);
   assert.equal(it.wht, 0);
-  // net = 2,933 − 568.50 − 1,025 = 1,339.50
-  assert.equal(it.net, 1339.5);
+  // net = 2,933 − 332.60 − 1,025 = 1,575.40
+  assert.equal(it.net, 1575.4);
   assert.ok(checkInvariant(it));
 });
 
@@ -95,6 +96,21 @@ test('only APPROVED OT and only DISBURSED EWA count', () => {
   assert.equal(it.ot_min, 30);
   assert.equal(it.ewa_recovered, 325);
   assert.ok(checkInvariant(it));
+});
+
+test('a full cutoff (13 days at ₱480) gives the usual monthly basis ₱12,480', () => {
+  const it = computeItem({ employee: { id: 'f', pay_basis: 'daily', rate: 480, is_mwe: true },
+    business: BIZ, tables: T, days: 13, lateMin: 0, otMin: 0, ewaDue: 0 });
+  assert.equal(it.sss, 312.5); assert.equal(it.philhealth, 156); assert.equal(it.pagibig, 100);
+});
+
+test('one day worked never goes negative; zero days gives no line', () => {
+  const one = computeItem({ employee: { id: 'n', pay_basis: 'daily', rate: 480, is_mwe: true },
+    business: BIZ, tables: T, days: 1, lateMin: 0, otMin: 0, ewaDue: 0 });
+  assert.ok(one.net > 0, String(one.net));
+  const lines = buildPayroll({ employees: [{ id: 'z', full_name: 'Z', pay_basis: 'daily', rate: 480 }],
+    business: BIZ, tables: T, logs: [], ots: [], ewas: [] });
+  assert.equal(lines.length, 0);
 });
 
 test('invariant holds across 2,000 random cases (centavo-exact)', () => {

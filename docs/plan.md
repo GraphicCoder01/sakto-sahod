@@ -70,7 +70,7 @@
 8. Consent screen + privacy notice + KYC step (simulated verification, labelled).
 
 ### P1: strong if time allows
-Payslip view, manual attendance correction with audit reason, owner EWA controls (cap, on/off), fee/revenue report, unusual-activity flags, owner dashboard.
+**Owner self-service onboarding: "+ Add worker" with invite code, multiple workplaces with per-worker assignment and roaming workers, owner sign-up wizard (see checkpoint §1a).** Payslip view, manual attendance correction with audit reason, owner EWA controls (cap, on/off), fee/revenue report, unusual-activity flags, owner dashboard.
 
 ### P2: only if everything else is done
 Holiday pay rules, PDF payslips, Ilocano/Filipino toggle, offline punch queue, SMS notices.

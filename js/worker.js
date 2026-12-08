@@ -16,6 +16,8 @@ async function load() {
   ctx.employee = await must(sb.from('employees').select('*').eq('user_id', ctx.profile.user_id).single());
   ctx.business = await must(sb.from('businesses').select('*').eq('id', ctx.employee.business_id).single());
   ctx.consents = await loadConsents(ctx.profile.user_id);
+  ctx.workplace = ctx.employee.workplace_id
+    ? (await must(sb.from('workplaces').select('*').eq('id', ctx.employee.workplace_id))).at(0) || null : null;
 }
 
 async function boot() {
@@ -101,14 +103,16 @@ async function renderClock(root, refresh) {
       now,
       h('div', { class: 'muted' }, `Schedule ${fmtSched(e.sched_start)} – ${fmtSched(e.sched_end)} · grace ${ctx.business.grace_min} min`),
       btn,
-      h('p', { class: 'fine' }, 'Takes one selfie and one location reading, only now. Must be within ',
-        ctx.business.geofence_m, ' m of the workplace.')),
+      h('p', { class: 'fine' }, 'Takes one selfie and one location reading, only now. ',
+        e.roaming ? 'You are set as roaming: your location is recorded but not checked against an area.'
+          : ctx.workplace ? `Must be within ${ctx.workplace.radius_m} m of ${ctx.workplace.name}.`
+          : 'Must be within the area of your nearest workplace.')),
     h('section', { class: 'card' }, h('h3', {}, 'Today'),
       logs.length ? logs.map((l) => h('div', { class: 'list-row' },
         h('div', {}, h('strong', {}, l.type === 'in' ? 'In' : 'Out', ' · ', fmtTime(l.ts)),
           h('small', {}, l.distance_m != null ? `${Math.round(l.distance_m)} m from site` : '')),
         h('div', { class: 'badges' },
-          l.manual ? badge('Added by employer', 'info') : l.within_geofence === false ? badge(l.location_verified ? 'Outside · checked' : 'Outside area', l.location_verified ? 'info' : 'bad') : badge('On site', 'ok'),
+          l.manual ? badge('Added by employer', 'info') : l.roaming ? badge('Roaming', 'info') : l.within_geofence === false ? badge(l.location_verified ? 'Outside · checked' : 'Outside area', l.location_verified ? 'info' : 'bad') : badge('On site', 'ok'),
           l.original_ts ? badge(`Edited (was ${fmtTime(l.original_ts)})`, 'info') : null,
           l.late_min ? badge(`${l.late_min} min late`, 'warn') : null,
           l.ot_min ? badge(`OT ${l.ot_min} min · for approval`, 'info') : null))) : empty('No punches yet today.')),
@@ -120,7 +124,7 @@ const fmtSched = (t) => { const [hh, mm] = t.split(':').map(Number); return `${(
 function punchResult(r) {
   return h('section', { class: `card result ${r.within_geofence ? 'ok' : 'bad'}` },
     h('strong', {}, r.type === 'in' ? 'Clocked in at ' : 'Clocked out at ', r.local_time),
-    h('div', {}, r.within_geofence ? `On site (${r.distance_m} m from the workplace).`
+    h('div', {}, r.roaming ? 'Roaming: location recorded.' : r.within_geofence ? `On site (${r.distance_m} m from ${r.workplace || 'the workplace'}).`
       : `Outside the ${r.geofence_m} m area (${r.distance_m} m away). Saved, and your employer will review it.`),
     r.late_min ? h('div', {}, `${r.late_min} minutes late. This is deducted pro-rata from your pay.`) : null,
     r.ot_min ? h('div', {}, `${r.ot_min} minutes overtime sent to your employer for approval.`) : null);

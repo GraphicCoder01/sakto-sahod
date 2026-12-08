@@ -191,3 +191,8 @@ details.demo .chips { margin-top: .5rem; }
 .prose tbody tr { cursor: default; }
 .list-row.dim-name > strong { opacity: .6; }
 .att-name small { font-weight: 400; }
+.invite-code { font: 800 2.2rem/1.1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .18em; color: var(--brand); padding: .4rem 0; }
+.invite-msg { text-align: left; background: #f8f6f1; border-radius: 10px; padding: .7rem .8rem; font-size: .88rem; overflow-wrap: anywhere; }
+ol.steps { margin: .3rem 0 0; padding-left: 1.2rem; line-height: 1.6; font-size: .92rem; }
+.list-row.clickable { cursor: pointer; }
+.join-hello { background: var(--ok-soft); color: var(--ok); padding: .6rem .8rem; border-radius: 10px; font-weight: 600; }

@@ -23,5 +23,5 @@ export function payslipCard(it, period) {
     line(`${EWA_NAME} recovered`, '− ' + peso(it.ewa_recovered), b.ewa),
     line('Net pay', peso(it.net), b.net, 'total'),
     h('p', { class: 'fine' }, `Statutory deductions ${peso(stat)}. Tap any line to see the formula. `,
-      'Contributions use a monthly basis of ', b.monthly_basis || '—', ', split across two cutoffs. Questions? Ask your employer or Profile → Help.'));
+      'Contributions use a monthly basis of ', b.monthly_basis || '—', ', split across the two cutoffs of the month. Questions? Ask your employer or Profile → Help.'));
 }

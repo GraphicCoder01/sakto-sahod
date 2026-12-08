@@ -8,16 +8,18 @@ import { payslipCard } from './payslip.js';
 import { fill, h, $, peso, row, badge, empty, busy, toast, sheet, fmtDate, fmtTime, fmtDateTime, todayPH, maskAccount, channelLabel, simulatedBanner } from './ui.js';
 
 const app = $('#app');
-const S = { profile: null, business: null, employees: [], periods: [] };
+const S = { profile: null, business: null, employees: [], periods: [], workplaces: [] };
 let tab = 'home';
 const TABS = [['home', 'Home'], ['att', 'Attendance'], ['ot', 'Overtime'], ['payroll', 'Payroll'],
   ['ewa', EWA_NAME], ['payouts', 'Payouts'], ['flags', 'Flags'], ['team', 'Team']];
 const name = (id) => S.employees.find((e) => e.id === id)?.full_name || '—';
+const wpName = (id) => S.workplaces.find((w) => w.id === id)?.name;
 const md = (d) => fmtDate(d, { month: 'short', day: 'numeric' });
 
 async function load() {
   S.business = await must(sb.from('businesses').select('*').eq('owner_id', S.profile.user_id).single());
   S.employees = await must(sb.from('employees').select('*').eq('business_id', S.business.id).order('full_name'));
+  S.workplaces = await must(sb.from('workplaces').select('*').eq('business_id', S.business.id).order('created_at'));
   S.periods = await must(sb.from('payroll_periods').select('*').eq('business_id', S.business.id).order('start_date', { ascending: false }));
 }
 
@@ -98,12 +100,13 @@ async function att(root, date = todayPH()) {
       mine.map((l) => h('div', { class: 'list-row' },
         h('div', {}, h('strong', {}, l.type === 'in' ? 'In ' : 'Out ', fmtTime(l.ts)),
           h('small', {}, [
-            l.distance_m != null ? `${Math.round(l.distance_m)} m` : null,
+            l.distance_m != null ? `${Math.round(l.distance_m)} m${S.workplaces.length > 1 && wpName(l.workplace_id) ? ` from ${wpName(l.workplace_id)}` : ''}` : null,
             l.original_ts ? `was ${fmtTime(l.original_ts)}` : null,
             l.status === 'corrected' && l.correction_reason ? `${l.manual ? 'added' : 'edited'}: ${l.correction_reason}` : null,
           ].filter(Boolean).join(' · '))),
         h('div', { class: 'badges' },
           l.manual ? badge('Manual entry', 'info')
+            : l.roaming ? badge('Roaming', 'info')
             : l.within_geofence === false ? (l.location_verified ? badge('Outside · checked', 'info') : badge('Outside area', 'bad'))
             : badge('On site', 'ok'),
           l.late_min ? badge(`${l.late_min} min late`, 'warn') : null,
@@ -113,7 +116,7 @@ async function att(root, date = todayPH()) {
   });
 
   fill(root,
-    workplaceCard(),
+    workplacesCard(),
     h('section', { class: 'card' },
       h('div', { class: 'row-between' }, h('h3', {}, 'Attendance'), picker), ...rows,
       editable ? null : h('p', { class: 'note warn' }, 'This cutoff is locked, so punches can no longer be edited.'),
@@ -181,37 +184,52 @@ function addPunch(e, date, mine, after) {
     h('p', { class: 'fine' }, 'Added punches have no selfie or GPS and show as "Manual entry". Use for a forgotten or failed clock-in/out.')));
 }
 
-/** Workplace pin + geofence radius. */
-function workplaceCard() {
-  const b = S.business;
-  const coords = h('input', { type: 'text', value: `${Number(b.site_lat).toFixed(6)}, ${Number(b.site_lng).toFixed(6)}`,
-    'aria-label': 'Workplace coordinates', placeholder: '16.416400, 120.593000' });
-  const radius = h('input', { type: 'number', min: 30, max: 2000, step: 10, value: b.geofence_m, 'aria-label': 'Radius in metres' });
-  const status = h('p', { class: 'fine' });
-  const here = h('button', { class: 'btn ghost', onclick: () => busy(here, async () => {
-    const loc = await getLocation();
-    coords.value = `${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}`;
-    status.textContent = `Your phone's location (±${Math.round(loc.accuracy)} m). Press Save to use it.`;
-    if (loc.accuracy > 100) status.textContent += ' Accuracy is low: step outside or near a window and try again.';
-  }) }, '📍 Use my current location');
-  const save = h('button', { class: 'btn primary', onclick: () => busy(save, async () => {
-    const m = coords.value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
-    if (!m) return toast('Enter coordinates like 16.4164, 120.5930', 'error');
-    await rpc('set_workplace', { p_lat: Number(m[1]), p_lng: Number(m[2]), p_radius: Number(radius.value) });
-    await load(); toast('Workplace saved. New punches are checked against it.', 'ok'); render();
-  }) }, 'Save workplace');
+/** Workplaces: one or more pins, each with its own radius. */
+function workplacesCard() {
+  const active = S.workplaces.filter((w) => w.active);
   return h('section', { class: 'card' },
     h('details', {},
-      h('summary', {}, `Workplace & geofence · ${b.geofence_m} m radius`),
-      h('div', { class: 'stack', style: 'margin-top:.6rem' },
-        h('p', { class: 'muted' }, 'Clock-ins farther than the radius from this pin are flagged "Outside area". Stand at the workplace and tap the button, or paste coordinates from Google Maps (long-press the spot, copy the numbers).'),
-        h('label', { class: 'field' }, h('span', {}, 'Coordinates (latitude, longitude)'), coords),
-        h('label', { class: 'field' }, h('span', {}, 'Radius (metres)'), radius,
-          h('small', {}, 'Small shop: 100–150 m. Resort or construction site: 300–500 m. Up to 50 m of reported GPS error is tolerated.')),
-        h('div', { class: 'chips' }, here, save,
-          h('a', { class: 'btn ghost', target: '_blank', rel: 'noopener', href: `https://www.google.com/maps?q=${b.site_lat},${b.site_lng}` }, 'View on map')),
-        status,
-        h('p', { class: 'fine' }, 'Changing the workplace applies to new punches. Past punches keep the result they had, so the record stays honest; use Edit → "mark as checked" for ones you have reviewed.'))));
+      h('summary', {}, `Workplaces & geofence · ${active.length} active`),
+      h('div', { style: 'margin-top:.6rem' },
+        S.workplaces.map((w) => h('div', { class: 'list-row' },
+          h('div', {}, h('strong', {}, w.name), h('small', {}, `${w.radius_m} m radius · ${Number(w.lat).toFixed(5)}, ${Number(w.lng).toFixed(5)}`,
+            ` · ${S.employees.filter((e) => e.workplace_id === w.id).length} assigned`)),
+          h('div', { class: 'badges' }, w.active ? null : badge('Archived'),
+            h('a', { class: 'btn small ghost', target: '_blank', rel: 'noopener', href: `https://www.google.com/maps?q=${w.lat},${w.lng}` }, 'Map'),
+            h('button', { class: 'btn small ghost', onclick: () => editWorkplace(w) }, 'Edit')))),
+        h('button', { class: 'btn ghost block', onclick: () => editWorkplace(null) }, '+ Add workplace'),
+        h('p', { class: 'fine' }, 'Each worker is checked against their assigned workplace (or the nearest one if none is assigned). Roaming workers such as riders have no area check; their location is still recorded. ',
+          'Moving a workplace applies to new punches; past punches keep their result. Use Edit → "mark as checked" for ones you have reviewed.'))));
+}
+
+function editWorkplace(w) {
+  const nm = h('input', { type: 'text', value: w?.name || '', placeholder: 'e.g. Main store, Branch 2, Site: Bantay school', 'aria-label': 'Workplace name' });
+  const coords = h('input', { type: 'text', value: w ? `${Number(w.lat).toFixed(6)}, ${Number(w.lng).toFixed(6)}` : '',
+    'aria-label': 'Workplace coordinates', placeholder: '16.416400, 120.593000' });
+  const radius = h('input', { type: 'number', min: 30, max: 2000, step: 10, value: w?.radius_m || 150, 'aria-label': 'Radius in metres' });
+  const status = h('p', { class: 'fine' });
+  const here = h('button', { class: 'btn ghost block', onclick: () => busy(here, async () => {
+    const loc = await getLocation();
+    coords.value = `${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}`;
+    status.textContent = `Your phone's location (±${Math.round(loc.accuracy)} m).` +
+      (loc.accuracy > 100 ? ' Accuracy is low: step outside or near a window and try again.' : '');
+  }) }, '📍 Use my current location');
+  const saveWith = (active, btn) => busy(btn, async () => {
+    const m = coords.value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
+    if (!m) return toast('Enter coordinates like 16.4164, 120.5930, or use your current location', 'error');
+    await rpc('save_workplace', { p_id: w?.id || null, p_name: nm.value, p_lat: Number(m[1]), p_lng: Number(m[2]),
+      p_radius: Number(radius.value), p_active: active });
+    await load(); s.close(); toast(active ? 'Workplace saved' : 'Workplace archived', 'ok'); render();
+  });
+  const save = h('button', { class: 'btn primary block', onclick: () => saveWith(true, save) }, 'Save workplace');
+  const archive = w && w.active ? h('button', { class: 'btn ghost block', onclick: () => saveWith(false, archive) }, 'Archive this workplace') : null;
+  const field = (label, input, hint) => h('label', { class: 'field' }, h('span', {}, label), input, hint ? h('small', {}, hint) : null);
+  const s = sheet(w ? `Edit · ${w.name}` : 'Add workplace', h('div', { class: 'stack' },
+    field('Name', nm),
+    here, status,
+    field('Coordinates (latitude, longitude)', coords, 'Or paste from Google Maps: long-press the spot, copy the numbers.'),
+    field('Radius (metres)', radius, 'Small shop 100–150 m · resort or construction site 300–500 m. Up to 50 m of GPS error is tolerated.'),
+    save, archive));
 }
 
 // ---------------------------------------------------------------- OT
@@ -399,29 +417,105 @@ async function flags(root) {
 
 // ---------------------------------------------------------------- Team
 async function team(root) {
-  fill(root, h('section', { class: 'card' }, h('h3', {}, `Team (${S.employees.length})`),
-    S.employees.map((e) => h('div', { class: 'list-row', onclick: () => editEmp(e, () => team(root)) },
-      h('div', {}, h('strong', {}, e.full_name, e.user_id ? '' : h('small', {}, ' · no app login')),
-        h('small', {}, `${e.position || ''} · ${e.pay_basis === 'daily' ? `${peso(e.rate)}/day` : `${peso(e.rate)}/mo`} · ${e.sched_start.slice(0, 5)}–${e.sched_end.slice(0, 5)} · ${e.payout_channel ? `${channelLabel(e.payout_channel)} ${maskAccount(e.payout_account)}` : 'no payout account'}`)),
-      h('div', { class: 'badges' }, e.is_mwe ? badge('MWE') : null, badge(e.kyc_tier ? `ID tier ${e.kyc_tier}` : 'ID not verified', e.kyc_tier ? 'ok' : 'warn')))),
-    h('p', { class: 'fine' }, 'Tap a person to edit rate or schedule. Rates must meet the minimum wage of your region (set by each Regional Wage Board). Demo business: Region I, ₱480/day for establishments with fewer than 10 workers.')));
+  const where = (e) => e.roaming ? 'Roaming' : (wpName(e.workplace_id) || 'Nearest workplace');
+  fill(root,
+    h('section', { class: 'card' },
+      h('div', { class: 'row-between' }, h('h3', {}, `Team (${S.employees.filter((e) => e.active).length})`),
+        h('button', { class: 'btn small primary', onclick: () => addWorker(() => team(root)) }, '+ Add worker')),
+      S.employees.map((e) => h('div', { class: 'list-row clickable', onclick: () => editEmp(e, () => team(root)) },
+        h('div', {}, h('strong', {}, e.full_name),
+          h('small', {}, `${e.position || ''} · ${e.pay_basis === 'daily' ? `${peso(e.rate)}/day` : `${peso(e.rate)}/mo`} · ${e.sched_start.slice(0, 5)}–${e.sched_end.slice(0, 5)} · ${where(e)}`),
+          h('small', {}, e.payout_channel ? `${channelLabel(e.payout_channel)} ${maskAccount(e.payout_account)}` : 'no payout account yet')),
+        h('div', { class: 'badges' },
+          !e.user_id && e.invite_code ? badge('Invite pending', 'warn') : !e.user_id ? badge('No app login') : null,
+          e.roaming ? badge('Roaming', 'info') : null,
+          e.is_mwe ? badge('MWE') : null,
+          e.user_id ? badge(e.kyc_tier ? `ID tier ${e.kyc_tier}` : 'ID not verified', e.kyc_tier ? 'ok' : 'warn') : null))),
+      h('p', { class: 'fine' }, 'Tap a person to edit, assign a workplace, or show their invite. Rates must meet the minimum wage of your region (set by each Regional Wage Board). Demo business: Region I, ₱480/day for establishments with fewer than 10 workers.')),
+    h('section', { class: 'card' }, h('h3', {}, 'How a new worker joins'),
+      h('ol', { class: 'steps' },
+        h('li', {}, 'Tap ', h('strong', {}, '+ Add worker'), ': name, rate, schedule, workplace.'),
+        h('li', {}, 'Send the invite link and code by SMS or Messenger.'),
+        h('li', {}, 'They open the link, make a password, give consent, verify their ID and add GCash, Maya or bank.'),
+        h('li', {}, 'They can clock in the same day. No smartphone? Record their time with ', h('strong', {}, '+ Add punch'), ' in Attendance.'))));
+}
+
+function workerFields(e) {
+  const nm = h('input', { type: 'text', value: e?.full_name || '', placeholder: 'Full name', 'aria-label': 'Full name' });
+  const pos = h('input', { type: 'text', value: e?.position || '', placeholder: 'Position, e.g. Cook', 'aria-label': 'Position' });
+  const basis = h('select', { 'aria-label': 'Pay basis' }, h('option', { value: 'daily' }, 'Daily rate'), h('option', { value: 'monthly' }, 'Monthly rate'));
+  basis.value = e?.pay_basis || 'daily';
+  const rate = h('input', { type: 'number', step: '0.01', min: 1, value: e?.rate ?? '', placeholder: '₱', 'aria-label': 'Rate' });
+  const st = h('input', { type: 'time', value: (e?.sched_start || '08:00').slice(0, 5), 'aria-label': 'Schedule start' });
+  const en = h('input', { type: 'time', value: (e?.sched_end || '17:00').slice(0, 5), 'aria-label': 'Schedule end' });
+  const mwe = h('input', { type: 'checkbox' }); mwe.checked = e ? e.is_mwe : true;
+  const place = h('select', { 'aria-label': 'Workplace' },
+    h('option', { value: '' }, 'Nearest workplace (any)'),
+    S.workplaces.filter((w) => w.active || w.id === e?.workplace_id).map((w) => h('option', { value: w.id }, w.name)),
+    h('option', { value: 'roaming' }, 'Roaming: no area check (riders, field staff)'));
+  place.value = e?.roaming ? 'roaming' : (e?.workplace_id || (e ? '' : S.workplaces.find((w) => w.active)?.id || ''));
+  const field = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
+  const el = h('div', { class: 'stack' },
+    e ? null : field('Full name', nm), field('Position', pos),
+    h('div', { class: 'grid2' }, field('Pay basis', basis), field('Rate (₱)', rate)),
+    h('div', { class: 'grid2' }, field('Schedule start', st), field('Schedule end', en)),
+    field('Workplace', place),
+    h('label', { class: 'consent mini' }, mwe, h('span', {}, 'Minimum wage earner (tax-exempt on minimum wage)')));
+  const values = () => ({ full_name: nm.value.trim(), position: pos.value.trim(), pay_basis: basis.value, rate: Number(rate.value),
+    sched_start: st.value, sched_end: en.value, is_mwe: mwe.checked,
+    roaming: place.value === 'roaming', workplace_id: place.value && place.value !== 'roaming' ? place.value : null });
+  return { el, values };
+}
+
+function addWorker(after) {
+  const f = workerFields(null);
+  const save = h('button', { class: 'btn primary block', onclick: () => busy(save, async () => {
+    const v = f.values();
+    const r = await rpc('add_worker', { p_full_name: v.full_name, p_position: v.position, p_pay_basis: v.pay_basis, p_rate: v.rate,
+      p_sched_start: v.sched_start, p_sched_end: v.sched_end, p_is_mwe: v.is_mwe, p_workplace_id: v.workplace_id, p_roaming: v.roaming });
+    await load(); s.close(); after();
+    showInvite(S.employees.find((e) => e.id === r.employee_id) || { full_name: v.full_name, invite_code: r.invite_code, invite_expires_at: r.expires_at });
+  }) }, 'Add and create invite');
+  const s = sheet('Add worker', h('div', { class: 'stack' }, f.el, save));
+}
+
+function showInvite(e) {
+  const link = `${location.origin}${location.pathname.replace(/owner\.html$/, '')}index.html?invite=${e.invite_code}`;
+  const until = e.invite_expires_at ? fmtDate(e.invite_expires_at, { month: 'short', day: 'numeric' }) : '';
+  const msg = `Hi ${e.full_name.split(' ')[0]}! ${S.business.name} invites you to ${APP_NAME} for attendance and pay. ` +
+    `Open ${link} and use code ${e.invite_code}${until ? ` (valid until ${until})` : ''}.`;
+  const copy = h('button', { class: 'btn primary block', onclick: async () => {
+    try { await navigator.clipboard.writeText(msg); toast('Invite message copied', 'ok'); } catch { toast('Copy failed: select the text and copy it', 'error'); }
+  } }, 'Copy invite message');
+  const share = navigator.share ? h('button', { class: 'btn ghost block', onclick: () => navigator.share({ text: msg }).catch(() => {}) }, 'Share (Messenger, SMS…)') : null;
+  sheet(`Invite · ${e.full_name}`, h('div', { class: 'stack center' },
+    h('small', { class: 'muted' }, 'Invite code'),
+    h('div', { class: 'invite-code' }, e.invite_code),
+    until ? h('small', { class: 'muted' }, `Valid until ${until} · one use`) : null,
+    h('p', { class: 'invite-msg' }, msg),
+    copy, share,
+    h('a', { class: 'btn ghost block', href: `sms:?&body=${encodeURIComponent(msg)}` }, 'Send by SMS')));
 }
 
 function editEmp(e, after) {
-  const rate = h('input', { type: 'number', step: '0.01', value: e.rate });
-  const st = h('input', { type: 'time', value: e.sched_start.slice(0, 5) });
-  const en = h('input', { type: 'time', value: e.sched_end.slice(0, 5) });
-  const mwe = h('input', { type: 'checkbox' }); mwe.checked = e.is_mwe;
+  const f = workerFields(e);
   const save = h('button', { class: 'btn primary block', onclick: () => busy(save, async () => {
-    await must(sb.from('employees').update({ rate: Number(rate.value), sched_start: st.value, sched_end: en.value, is_mwe: mwe.checked }).eq('id', e.id));
+    const v = f.values();
+    if (!v.rate || v.rate <= 0) return toast('Enter the rate', 'error');
+    if (v.sched_end <= v.sched_start) return toast('Schedule end must be after start', 'error');
+    await must(sb.from('employees').update({ position: v.position || null, pay_basis: v.pay_basis, rate: v.rate,
+      sched_start: v.sched_start, sched_end: v.sched_end, is_mwe: v.is_mwe, workplace_id: v.workplace_id, roaming: v.roaming }).eq('id', e.id));
     await load(); s.close(); toast('Saved', 'ok'); after();
   }) }, 'Save');
-  const field = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
-  const s = sheet(e.full_name, h('div', { class: 'stack' },
-    field(e.pay_basis === 'daily' ? 'Daily rate (₱)' : 'Monthly rate (₱)', rate),
-    h('div', { class: 'grid2' }, field('Schedule start', st), field('Schedule end', en)),
-    h('label', { class: 'consent mini' }, mwe, h('span', {}, 'Minimum wage earner (tax-exempt on minimum wage)')),
-    save));
+  let inviteBtns = null;
+  if (!e.user_id) {
+    const again = h('button', { class: 'btn ghost block', onclick: () => busy(again, async () => {
+      await rpc('new_invite', { p_employee: e.id }); await load(); s.close(); after();
+      showInvite(S.employees.find((x) => x.id === e.id));
+    }) }, e.invite_code ? 'New invite code (old one stops working)' : 'Create invite');
+    inviteBtns = [e.invite_code ? h('button', { class: 'btn ghost block', onclick: () => { s.close(); showInvite(e); } }, 'Show invite') : null, again];
+  }
+  const s = sheet(e.full_name, h('div', { class: 'stack' }, inviteBtns, f.el, save));
 }
 
 boot();

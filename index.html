@@ -36,13 +36,27 @@
         <p class="fine">Fictional people. The password is in the team's README.</p>
       </details>
     </form>
+    <form id="joinForm" class="card stack hidden" autocomplete="on">
+      <h3>Join your employer</h3>
+      <p class="muted">Use the invite code your employer sent you.</p>
+      <label class="field"><span>Invite code</span><input id="code" type="text" required autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="8 letters/numbers" style="text-transform:uppercase;letter-spacing:.15em"></label>
+      <div id="joinHello" class="join-hello hidden"></div>
+      <div id="joinRest" class="stack hidden">
+        <label class="field"><span>Your email</span><input id="jemail" type="email" autocomplete="username"></label>
+        <label class="field"><span>Make a password (8 or more characters)</span><input id="jpassword" type="password" minlength="8" autocomplete="new-password"></label>
+      </div>
+      <button class="btn primary block" type="submit" id="joinBtn">Check code</button>
+      <button class="linklike" type="button" id="toLogin">I already have an account</button>
+    </form>
+    <p class="center" id="toJoinWrap"><button class="linklike" type="button" id="toJoin">New worker? Join with an invite code</button></p>
+
     <p class="fine center">Demo build · payouts are simulated · <a href="privacy.html">Privacy Notice</a></p>
   </main>
 
   <script type="module">
     import { configured } from './js/supabase.js';
     import { APP_NAME } from './js/config.js';
-    import { signIn, routeForRole } from './js/auth.js';
+    import { signIn, routeForRole, checkInvite, signUpWithInvite } from './js/auth.js';
     import { toast, busy } from './js/ui.js';
 
     document.getElementById('appName').textContent = APP_NAME;
@@ -57,6 +71,39 @@
         document.getElementById('email').value = b.dataset.email;
         document.getElementById('password').focus();
       }));
+      const join = document.getElementById('joinForm');
+      const show = (j) => { join.classList.toggle('hidden', !j); form.classList.toggle('hidden', j); document.getElementById('toJoinWrap').classList.toggle('hidden', j); };
+      document.getElementById('toJoin').onclick = () => show(true);
+      document.getElementById('toLogin').onclick = () => show(false);
+      const params = new URLSearchParams(location.search);
+      if (params.get('invite')) { document.getElementById('code').value = params.get('invite').toUpperCase(); show(true); }
+      let checked = null;
+      document.getElementById('code').addEventListener('input', () => { checked = null; document.getElementById('joinRest').classList.add('hidden'); document.getElementById('joinHello').classList.add('hidden'); document.getElementById('joinBtn').textContent = 'Check code'; });
+      join.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('joinBtn');
+        busy(btn, async () => {
+          const code = document.getElementById('code').value.trim().toUpperCase();
+          if (!checked) {
+            const r = await checkInvite(code);
+            if (!r?.valid) throw new Error('That code is not valid, has expired, or was already used. Ask your employer for a new one.');
+            checked = code;
+            const hello = document.getElementById('joinHello');
+            hello.textContent = `Hi ${r.first_name}! You are joining ${r.business}.`;
+            hello.classList.remove('hidden');
+            document.getElementById('joinRest').classList.remove('hidden');
+            setTimeout(() => { btn.textContent = 'Create my account'; document.getElementById('jemail').focus(); });
+            return;
+          }
+          const email = document.getElementById('jemail').value.trim();
+          const pw = document.getElementById('jpassword').value;
+          if (!email || pw.length < 8) throw new Error('Enter your email and a password of 8 or more characters');
+          const to = await signUpWithInvite(checked, email, pw);
+          if (to) { location.href = to; return; }
+          join.innerHTML = '<h3>Check your email</h3><p>We sent a confirmation link to <strong></strong>. Open it, then come back and sign in.</p>';
+          join.querySelector('strong').textContent = email;
+        });
+      });
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         busy(form.querySelector('button[type=submit]'), async () => {

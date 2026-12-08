@@ -6,6 +6,19 @@ export async function signIn(email, password) {
   return routeForRole();
 }
 
+/** New worker: check the invite code (works before sign-in), then sign up with it. */
+export async function checkInvite(code) {
+  const { data, error } = await sb.rpc('check_invite', { p_code: code });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function signUpWithInvite(code, email, password) {
+  const { data, error } = await sb.auth.signUp({ email, password, options: { data: { invite_code: code.trim().toUpperCase() } } });
+  if (error) throw new Error(/database error/i.test(error.message) ? 'Invite code is invalid, expired or already used' : error.message);
+  return data.session ? routeForRole() : null;   // null → email confirmation needed
+}
+
 export async function signOut() {
   await sb.auth.signOut();
   location.href = 'index.html';

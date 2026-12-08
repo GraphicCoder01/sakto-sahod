@@ -25,7 +25,11 @@ Selfie + GPS attendance → payroll (SSS, PhilHealth, Pag-IBIG, withholding) →
 
 > Never put the `service_role` key or the database password in the code, the repo or a chat.
 
-**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting.
+**Fresh install order:** `schema.sql` → `functions.sql` → `rls.sql` → `migrations/002…` → `migrations/003…` → `seed.sql`.
+
+**Let workers sign up with an invite code:** Authentication → Sign In / Providers → Email: keep **Allow new users to sign up** on, and for the demo turn **Confirm email** off (otherwise each worker must click a link in their email first, and Supabase's built-in mailer only sends a few emails per hour).
+
+**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting. `003` adds **+ Add worker with invite codes**, **several workplaces**, per-worker workplace and **roaming** workers. After running `003`, run the new `seed.sql` once.
 
 **Reset the demo any time:** run `supabase/seed.sql` again. It rebuilds the business, the current cutoff and attendance relative to today's date.
 
@@ -69,7 +73,8 @@ Tips:
 |---|---|
 | Geofence (with up to 50 m GPS-error tolerance), late minutes, OT detection (server time, Asia/Manila) | `punch()` in `functions.sql` |
 | Owner edits a clock-in or clock-out, adds a missed punch, marks an outside punch as checked: reason required, original time kept, blocked once the cutoff is locked, changed OT goes back for approval | `correct_punch()`, `add_punch()` |
-| Workplace pin and radius, Philippines-only bounds, audited | `set_workplace()` |
+| Workplaces (several per business), Philippines-only bounds, audited; clock-ins checked against the assigned workplace, else the nearest; roaming workers not area-checked | `save_workplace()`, `punch()` |
+| Owner adds a worker → one-use 8-character invite code (7 days); worker signs up with it and is linked by a database trigger; codes can be checked before sign-in but reveal only the business and first name | `add_worker()`, `new_invite()`, `check_invite()`, `handle_new_user()` |
 | EWA limit: `floor((earned − est. deductions) × cap%) − already withdrawn`, KYC tier cap (tier 1: ₱2,000/cutoff), per-request max, cooling-off, consent | `ewa_quote()` / `request_ewa()` |
 | One payout per idempotency key | unique index + `request_ewa()` / `settle_period()` |
 | EWA recovered amount taken from the ledger, not the browser; `gross − deductions − EWA = net` | `lock_period()` / `settle_period()` |
@@ -88,7 +93,7 @@ Tips:
 
 ## Known simplifications (say these honestly in Q&A)
 - Payout, KYC verification and selfie checks are **simulated**. Production: licensed payout partner (EMI/bank) and e-KYC partner, called from a server-side function.
-- Contributions use a monthly basis of daily rate × 26 and are split across the two cutoffs; monthly-rate staff get half the monthly rate per cutoff (absences not deducted yet).
+- Contributions for daily-rate staff use this cutoff's basic pay × 2 as the monthly basis (so a new hire is not charged a full month), split across the two cutoffs; monthly-rate staff get half the monthly rate per cutoff (absences not deducted yet).
 - Selfie retention (90 days) is a stated policy; the automatic delete job is not built.
 - No face recognition or liveness (buddy-punching risk is handled by owner review + geofence).
 
