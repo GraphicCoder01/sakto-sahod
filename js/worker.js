@@ -33,7 +33,7 @@ function shell(content) {
     h('header', { class: 'top' },
       h('div', {}, h('div', { class: 'brand' }, APP_NAME), h('small', {}, ctx.business.name)),
       h('div', { class: 'hello' }, 'Hi, ', ctx.employee.full_name.split(' ')[0])),
-    h('main', { class: 'wrap' }, content),
+    h('main', { class: 'wrap' }, ctx.business.status === 'disabled' ? h('div', { class: 'note bad-note' }, 'Your employer\'s payroll account is disabled. Contact your employer.') : null, content),
     h('nav', { class: 'bottom' }, tabs.map(([id, label, icon]) =>
       h('button', { class: tab === id ? 'on' : '', 'aria-current': tab === id ? 'page' : null,
         onclick: () => { tab = id; render(); } }, h('span', { class: 'ico' }, icon), label))),

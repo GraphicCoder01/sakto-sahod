@@ -39,11 +39,18 @@ function render() {
     h('nav', { class: 'tabs', role: 'tablist' }, TABS.map(([id, label]) =>
       h('button', { role: 'tab', class: tab === id ? 'on' : '', 'aria-selected': String(tab === id),
         onclick: () => { tab = id; render(); } }, label))),
-    h('main', { class: 'wrap wide' }, content));
+    h('main', { class: 'wrap wide' }, accountBanner(), content));
   const views = { home, att, ot, payroll, ewa, payouts: payoutsView, flags, team };
   views[tab](content).catch((e) => { console.error(e); fill(content, empty(e.message)); });
 }
 const go = (t) => { tab = t; render(); };
+const isVerified = () => ['verified', 'simulated_verified'].includes(S.business.kyc_status);
+function accountBanner() {
+  if (S.business.status === 'disabled') return h('div', { class: 'note bad-note' }, 'This payroll account is disabled by Sahod Sakto. Clock-in, Sahod Agad and payouts are stopped. Contact support.');
+  if (!isVerified()) return h('div', { class: 'note warn' }, h('strong', {}, 'Verification pending. '),
+    'You can add workers, set workplaces and record attendance now. Sahod Agad and payouts unlock after Sahod Sakto verifies your permit and TIN.');
+  return null;
+}
 const openPeriod = () => S.periods.find((p) => p.status === 'open');
 
 // ---------------------------------------------------------------- Home

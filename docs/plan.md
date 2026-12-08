@@ -1,4 +1,4 @@
-# PLAN.md: Earned-Wage Payroll App for Micro-Employers (Philippines; launch market Ilocos Sur)
+# PLAN.md: Earned-Wage Payroll App for Micro-Employers (Philippines; launch market Baguio City and Pangasinan)
 
 **Working name:** *TBD* (candidates: **Sahod Sakto**, **Bayad Ko**, **Sweldo Link**; check for clashes before locking)
 **Course:** Module 6, PH Fintech Regulations · Final Project (SLU)
@@ -19,7 +19,7 @@
 
 ## 1. What we are building
 
-**Who:** micro and small employers with roughly 5 to 30 workers anywhere in the Philippines, such as carinderias, hardware stores, resorts and small construction crews. **Launch market: Ilocos Sur** (where we interview and run the first 1,000-user push); nothing in the product is tied to one region. They have no HR person, encode DTRs by hand, pay in cash, and give informal *bale*.
+**Who:** micro and small employers with roughly 5 to 30 workers anywhere in the Philippines, such as carinderias, hardware stores, resorts and small construction crews. **Launch market: Baguio City and Pangasinan** (where the 5 owner interviews were done; first 1,000-user push), then the rest of Northern Luzon; nothing in the product is tied to one region. They have no HR person, encode DTRs by hand, pay in cash, and give informal *bale*.
 
 **Pain on both sides:** owners overpay OT and miss lates. Workers who run short mid-cutoff borrow at high interest. The *bale* habit puts an administrative burden on the owner (who is the HR department in a micro business) and a psychological one on workers. *(Source: Inquirer.)*
 
@@ -66,11 +66,11 @@
 4. Worker requests **EWA** mid-cutoff, sees fee and the payday deduction, confirms.
 5. **Simulated payout** to GCash/Maya/bank number with reference number.
 6. **Payday settlement**: EWA deducted, net remainder paid out, ledger balances.
-7. Realistic Philippine data (demo business in Ilocos Sur): real-sounding names, ₱ amounts, no lorem ipsum, no dollars.
+7. Realistic Philippine data (demo business set in Vigan): real-sounding names, ₱ amounts, no lorem ipsum, no dollars.
 8. Consent screen + privacy notice + KYC step (simulated verification, labelled).
 
 ### P1: strong if time allows
-**Owner self-service onboarding: "+ Add worker" with invite code, multiple workplaces with per-worker assignment and roaming workers, owner sign-up wizard (see checkpoint §1a).** Payslip view, manual attendance correction with audit reason, owner EWA controls (cap, on/off), fee/revenue report, unusual-activity flags, owner dashboard.
+**Three roles (built, CP-006): platform super admin issues company codes → owner creates a payroll account (one company) → owner invites workers; money locked until the admin verifies the employer.** **Owner self-service onboarding: "+ Add worker" with invite code, multiple workplaces with per-worker assignment and roaming workers, owner sign-up wizard (see checkpoint §1a).** Payslip view, manual attendance correction with audit reason, owner EWA controls (cap, on/off), fee/revenue report, unusual-activity flags, owner dashboard.
 
 ### P2: only if everything else is done
 Holiday pay rules, PDF payslips, Ilocano/Filipino toggle, offline punch queue, SMS notices.
@@ -189,7 +189,7 @@ Source tags: **[M-x]** = uploaded module. **VERIFY** = not covered by the module
 |---|---|---|
 | 0 | Concept & setup docs | Locked concept, name, roles, deadline confirmed |
 | 1 | Project foundation | Supabase + Vercel + repo, scaffold, auth with roles |
-| 2 | Database & security | Schema, RLS, seed data (Ilocos Sur demo business) |
+| 2 | Database & security | Schema, RLS, seed data (demo business) |
 | 3 | Attendance | Selfie + GPS clock-in, geofence, owner review, OT approval |
 | 4 | Payroll engine | Rules, computation + tests, payroll run, payslip |
 | 5 | EWA & payout | EWA flow, employer controls, simulated payout, settlement, fee ledger |

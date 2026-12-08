@@ -1,6 +1,6 @@
 # Sahod Sakto (working name)
 
-Selfie + GPS attendance → payroll (SSS, PhilHealth, Pag-IBIG, withholding) → payout to GCash / Maya / bank, plus **Sahod Agad** (earned-wage access) for micro and small employers anywhere in the Philippines. Launch market and demo data: Ilocos Sur. SLU Module 6 final project.
+Selfie + GPS attendance → payroll (SSS, PhilHealth, Pag-IBIG, withholding) → payout to GCash / Maya / bank, plus **Sahod Agad** (earned-wage access) for micro and small employers anywhere in the Philippines. Launch market: Baguio City and Pangasinan (where the interviews were done). The demo business data is set in Vigan. SLU Module 6 final project.
 
 **Stack:** plain HTML/CSS/JS (no build) on Vercel · Supabase (Auth, Postgres, Storage, Row Level Security).
 **Payouts are simulated** and labelled as such everywhere. No real money moves.
@@ -25,11 +25,20 @@ Selfie + GPS attendance → payroll (SSS, PhilHealth, Pag-IBIG, withholding) →
 
 > Never put the `service_role` key or the database password in the code, the repo or a chat.
 
-**Fresh install order:** `schema.sql` → `functions.sql` → `rls.sql` → `migrations/002…` → `migrations/003…` → `seed.sql`.
+**Fresh install order:** `schema.sql` → `functions.sql` → `rls.sql` → `migrations/002…` → `migrations/003…` → `migrations/004…` → `seed.sql`.
+
+**Three kinds of accounts:**
+| Role | Who | Page | How they get in |
+|---|---|---|---|
+| **Super admin** | Sahod Sakto team (platform) | `admin.html` | Created in Supabase (Authentication → Users: `admin@example.com`); `seed.sql` (or the line at the bottom of migration 004) makes it super admin |
+| **Owner** | Business that buys the app | `owner.html` | Signs up with a **company code** from the super admin → creates one **payroll account** (one company/entity) with its first workplace and cutoff |
+| **Worker** | Staff of that company | `worker.html` | Joins with a **worker invite code** from their owner |
+
+A new payroll account starts **verification pending**: workers, workplaces and attendance work immediately; **Sahod Agad and payouts unlock** when the super admin taps **Verify** (after checking the permit and TIN).
 
 **Let workers sign up with an invite code:** Authentication → Sign In / Providers → Email: keep **Allow new users to sign up** on, and for the demo turn **Confirm email** off (otherwise each worker must click a link in their email first, and Supabase's built-in mailer only sends a few emails per hour).
 
-**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting. `003` adds **+ Add worker with invite codes**, **several workplaces**, per-worker workplace and **roaming** workers. After running `003`, run the new `seed.sql` once.
+**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting. `004` adds the **super admin**, **company codes** and **owner sign-up (payroll account)**, and locks money until verified. `003` adds **+ Add worker with invite codes**, **several workplaces**, per-worker workplace and **roaming** workers. After running a new migration, run the new `seed.sql` once.
 
 **Reset the demo any time:** run `supabase/seed.sql` again. It rebuilds the business, the current cutoff and attendance relative to today's date.
 
@@ -74,6 +83,8 @@ Tips:
 | Geofence (with up to 50 m GPS-error tolerance), late minutes, OT detection (server time, Asia/Manila) | `punch()` in `functions.sql` |
 | Owner edits a clock-in or clock-out, adds a missed punch, marks an outside punch as checked: reason required, original time kept, blocked once the cutoff is locked, changed OT goes back for approval | `correct_punch()`, `add_punch()` |
 | Workplaces (several per business), Philippines-only bounds, audited; clock-ins checked against the assigned workplace, else the nearest; roaming workers not area-checked | `save_workplace()`, `punch()` |
+| Super admin issues one-use company codes (14 days), sees all payroll accounts, verifies (employer KYC) or disables them; Sahod Agad and payouts refuse to run until verified | `admin_*()`, `check_company_code()`, `ewa_quote()`, `settle_period()` |
+| Owner sign-up with a company code creates the payroll account, owner profile, first workplace and open cutoff in one step | `handle_new_user()` trigger |
 | Owner adds a worker → one-use 8-character invite code (7 days); worker signs up with it and is linked by a database trigger; codes can be checked before sign-in but reveal only the business and first name | `add_worker()`, `new_invite()`, `check_invite()`, `handle_new_user()` |
 | EWA limit: `floor((earned − est. deductions) × cap%) − already withdrawn`, KYC tier cap (tier 1: ₱2,000/cutoff), per-request max, cooling-off, consent | `ewa_quote()` / `request_ewa()` |
 | One payout per idempotency key | unique index + `request_ewa()` / `settle_period()` |

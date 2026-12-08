@@ -48,7 +48,31 @@
       <button class="btn primary block" type="submit" id="joinBtn">Check code</button>
       <button class="linklike" type="button" id="toLogin">I already have an account</button>
     </form>
-    <p class="center" id="toJoinWrap"><button class="linklike" type="button" id="toJoin">New worker? Join with an invite code</button></p>
+    <form id="ownerForm" class="card stack hidden" autocomplete="on">
+      <h3>Create your payroll account</h3>
+      <p class="muted">For business owners. Use the company code you received from Sahod Sakto. One payroll account = one company; your workers join it later.</p>
+      <label class="field"><span>Company code</span><input id="ccode" type="text" required autocomplete="off" autocapitalize="characters" maxlength="11" placeholder="CO-XXXXXXXX" style="text-transform:uppercase;letter-spacing:.1em"></label>
+      <div id="ownerRest" class="stack hidden">
+        <label class="field"><span>Company / business name</span><input id="cname" type="text" autocomplete="organization"></label>
+        <label class="field"><span>Business address</span><input id="caddr" type="text" autocomplete="street-address" placeholder="Street, barangay, city/municipality, province"></label>
+        <div class="grid2">
+          <label class="field"><span>Mayor's permit / DTI / SEC no.</span><input id="cpermit" type="text"></label>
+          <label class="field"><span>TIN</span><input id="ctin" type="text" inputmode="numeric" placeholder="000-000-000-000"></label>
+        </div>
+        <label class="field"><span>Your full name (owner)</span><input id="oname" type="text" autocomplete="name"></label>
+        <label class="field"><span>Your email</span><input id="oemail" type="email" autocomplete="username"></label>
+        <label class="field"><span>Make a password (8 or more characters)</span><input id="opw" type="password" minlength="8" autocomplete="new-password"></label>
+        <label class="field"><span>Main workplace name</span><input id="wname" type="text" value="Main workplace"></label>
+        <button class="btn ghost block" type="button" id="wloc">📍 Use my current location for the main workplace</button>
+        <p class="fine" id="wlocMsg">Stand at the workplace when you tap this. You can add more workplaces later.</p>
+        <label class="field"><span>Radius (metres)</span><input id="wrad" type="number" min="30" max="2000" step="10" value="150"></label>
+        <p class="fine">Your account starts as <strong>verification pending</strong>: you can add workers and record attendance right away; Sahod Agad and payouts unlock after we verify your permit and TIN.</p>
+      </div>
+      <button class="btn primary block" type="submit" id="ownerBtn">Check code</button>
+      <button class="linklike" type="button" id="toLogin2">I already have an account</button>
+    </form>
+    <p class="center" id="toJoinWrap"><button class="linklike" type="button" id="toJoin">New worker? Join with an invite code</button><br>
+      <button class="linklike" type="button" id="toOwner" style="margin-top:.6rem">Business owner? Create a payroll account</button></p>
 
     <p class="fine center">Demo build · payouts are simulated · <a href="privacy.html">Privacy Notice</a></p>
   </main>
@@ -56,7 +80,8 @@
   <script type="module">
     import { configured } from './js/supabase.js';
     import { APP_NAME } from './js/config.js';
-    import { signIn, routeForRole, checkInvite, signUpWithInvite } from './js/auth.js';
+    import { signIn, routeForRole, checkInvite, signUpWithInvite, checkCompanyCode, signUpOwner } from './js/auth.js';
+    import { getLocation } from './js/attendance.js';
     import { toast, busy } from './js/ui.js';
 
     document.getElementById('appName').textContent = APP_NAME;
@@ -71,12 +96,56 @@
         document.getElementById('email').value = b.dataset.email;
         document.getElementById('password').focus();
       }));
+      const params0 = () => new URLSearchParams(location.search);
       const join = document.getElementById('joinForm');
-      const show = (j) => { join.classList.toggle('hidden', !j); form.classList.toggle('hidden', j); document.getElementById('toJoinWrap').classList.toggle('hidden', j); };
-      document.getElementById('toJoin').onclick = () => show(true);
-      document.getElementById('toLogin').onclick = () => show(false);
+      const ownerF = document.getElementById('ownerForm');
+      const show = (which) => {   // 'login' | 'join' | 'owner'
+        form.classList.toggle('hidden', which !== 'login'); join.classList.toggle('hidden', which !== 'join');
+        ownerF.classList.toggle('hidden', which !== 'owner'); document.getElementById('toJoinWrap').classList.toggle('hidden', which !== 'login');
+      };
+      document.getElementById('toJoin').onclick = () => show('join');
+      document.getElementById('toOwner').onclick = () => show('owner');
+      document.getElementById('toLogin').onclick = () => show('login');
+      document.getElementById('toLogin2').onclick = () => show('login');
+      if (params0().get('company')) { document.getElementById('ccode').value = params0().get('company').toUpperCase(); show('owner'); }
+
+      // ---- owner: company code → payroll account ----
+      let ccChecked = null; let wpos = null;
+      document.getElementById('ccode').addEventListener('input', () => { ccChecked = null; document.getElementById('ownerRest').classList.add('hidden'); document.getElementById('ownerBtn').textContent = 'Check code'; });
+      document.getElementById('wloc').addEventListener('click', (ev) => busy(ev.currentTarget, async () => {
+        const l = await getLocation(); wpos = l;
+        document.getElementById('wlocMsg').textContent = `Location saved: ${l.lat.toFixed(5)}, ${l.lng.toFixed(5)} (±${Math.round(l.accuracy)} m).` +
+          (l.accuracy > 100 ? ' Accuracy is low: step outside or near a window and tap again.' : '');
+      }));
+      ownerF.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('ownerBtn');
+        busy(btn, async () => {
+          const code = document.getElementById('ccode').value.trim().toUpperCase();
+          if (!ccChecked) {
+            const r = await checkCompanyCode(code);
+            if (!r?.valid) throw new Error('That company code is not valid, has expired, or was already used. Contact Sahod Sakto for a new one.');
+            ccChecked = code;
+            if (r.company_name && !document.getElementById('cname').value) document.getElementById('cname').value = r.company_name;
+            document.getElementById('ownerRest').classList.remove('hidden');
+            setTimeout(() => { btn.textContent = 'Create payroll account'; document.getElementById('cname').focus(); });
+            return;
+          }
+          const v = (id) => document.getElementById(id).value.trim();
+          if (v('cname').length < 2) throw new Error('Enter the company name');
+          if (v('oname').length < 3) throw new Error('Enter your full name');
+          if (!v('oemail') || document.getElementById('opw').value.length < 8) throw new Error('Enter your email and a password of 8 or more characters');
+          if (!wpos) throw new Error('Tap "Use my current location" while at the main workplace');
+          const to = await signUpOwner(ccChecked, v('oemail'), document.getElementById('opw').value, {
+            owner_name: v('oname'), company_name: v('cname'), address: v('caddr'), permit_no: v('cpermit'), tin: v('ctin'),
+            workplace_name: v('wname'), site_lat: wpos.lat, site_lng: wpos.lng, radius_m: Number(v('wrad')) || 150 });
+          if (to) { location.href = to; return; }
+          ownerF.innerHTML = '<h3>Check your email</h3><p>We sent a confirmation link to <strong></strong>. Open it, then come back and sign in.</p>';
+          ownerF.querySelector('strong').textContent = v('oemail');
+        });
+      });
       const params = new URLSearchParams(location.search);
-      if (params.get('invite')) { document.getElementById('code').value = params.get('invite').toUpperCase(); show(true); }
+      if (params.get('invite')) { document.getElementById('code').value = params.get('invite').toUpperCase(); show('join'); }
       let checked = null;
       document.getElementById('code').addEventListener('input', () => { checked = null; document.getElementById('joinRest').classList.add('hidden'); document.getElementById('joinHello').classList.add('hidden'); document.getElementById('joinBtn').textContent = 'Check code'; });
       join.addEventListener('submit', (e) => {

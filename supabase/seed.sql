@@ -1,5 +1,5 @@
 -- =====================================================================
--- Sahod Sakto · seed.sql  (run LAST, after migrations/003; re-run any time to RESET the demo)
+-- Sahod Sakto · seed.sql  (run LAST, after migrations/004; re-run any time to RESET the demo)
 --
 -- BEFORE running: create these 4 users in Supabase → Authentication → Users
 -- → "Add user" → "Create new user", tick "Auto Confirm User":
@@ -53,11 +53,11 @@ begin
   delete from public.consents where user_id in (v_owner, v_ramon, v_analyn, v_liza);
 
   insert into public.businesses (id, name, owner_id, address, permit_no, tin, site_lat, site_lng, geofence_m,
-      grace_min, compliance_officer, dpo_name, support_contact)
+      grace_min, compliance_officer, dpo_name, support_contact, kyc_status, verified_at)
   values (v_biz, 'Kusina ni Manang Nena', v_owner, 'Calle Florentino, near Plaza Burgos, Vigan City, Ilocos Sur',
       'BP-2026-01873 (sample)', '000-000-000-000 (sample)', v_lat, v_lng, 150, 10,
       'Compliance officer (team member, TBD)', 'Data Protection Officer (team member, TBD)',
-      'support@sahodsakto.example · 0917 555 0100');
+      'support@sahodsakto.example · 0917 555 0100', 'verified', now() - interval '30 days');
 
   insert into public.workplaces (business_id, name, lat, lng, radius_m)
   values (v_biz, 'Kusina (Plaza Burgos, Vigan)', v_lat, v_lng, 150) returning id into v_wp;
@@ -146,6 +146,11 @@ begin
       workplace_id, invite_code, invite_expires_at)
   values (v_biz, 'Joy Ancheta', 'Server (new hire)', 'daily', 480, '10:00', '19:00', true, v_wp,
       public._new_invite_code(), now() + interval '7 days');
+
+  -- platform super admin, if that login exists (Authentication → Users: admin@example.com)
+  insert into public.profiles (user_id, role, business_id, full_name)
+  select id, 'superadmin', null, 'Platform admin' from auth.users where email = 'admin@example.com'
+  on conflict (user_id) do update set role = 'superadmin', business_id = null;
 
   raise notice 'Seeded Kusina ni Manang Nena: cutoff % to %', v_start, v_end;
 end $$;
