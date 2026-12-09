@@ -58,6 +58,12 @@ function render() {
 async function renderClock(root, refresh) {
   const e = ctx.employee;
   const today = todayPH();
+  if (e.separated_on && today > e.separated_on) {
+    fill(root, h('section', { class: 'card' }, h('h3', {}, `You are no longer active at ${ctx.business.name}`),
+      h('p', { class: 'muted' }, `Your last working day was ${fmtDate(e.separated_on)}. Clock-in and Sahod Agad are closed.`),
+      h('p', {}, 'Your payslips and payout records stay in the Payslip tab. For your final pay or a certificate of employment, contact your employer.')));
+    return;
+  }
   const [logs, period] = await Promise.all([
     must(sb.from('attendance_logs').select('*').eq('employee_id', e.id).eq('work_date', today).order('ts')),
     must(sb.from('payroll_periods').select('*').eq('status', 'open').lte('start_date', today).order('start_date', { ascending: false }).limit(1)).then((r) => r[0]),
@@ -102,6 +108,7 @@ async function renderClock(root, refresh) {
       h('div', { class: 'muted' }, fmtDate(today, { weekday: 'long', month: 'long', day: 'numeric' })),
       now,
       h('div', { class: 'muted' }, `Schedule ${fmtSched(e.sched_start)} – ${fmtSched(e.sched_end)} · grace ${ctx.business.grace_min} min`),
+      e.separated_on ? h('div', { class: 'note warn' }, `Last working day: ${fmtDate(e.separated_on)}`) : null,
       btn,
       h('p', { class: 'fine' }, 'Takes one selfie and one location reading, only now. ',
         e.roaming ? 'You are set as roaming: your location is recorded but not checked against an area.'

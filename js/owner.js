@@ -14,6 +14,9 @@ const TABS = [['home', 'Home'], ['att', 'Attendance'], ['ot', 'Overtime'], ['pay
   ['ewa', EWA_NAME], ['payouts', 'Payouts'], ['flags', 'Flags'], ['team', 'Team']];
 const name = (id) => S.employees.find((e) => e.id === id)?.full_name || '—';
 const wpName = (id) => S.workplaces.find((w) => w.id === id)?.name;
+/** still working on this date (not separated before it) */
+const workingOn = (e, d = todayPH()) => e.active && (!e.separated_on || d <= e.separated_on);
+const REASONS = { resigned: 'Resigned', end_of_contract: 'End of contract', terminated: 'Terminated', other: 'Other' };
 const md = (d) => fmtDate(d, { month: 'short', day: 'numeric' });
 
 async function load() {
@@ -68,7 +71,7 @@ async function home(root) {
   const outside = logs.filter((l) => l.within_geofence === false).length;
   const ewaOut = ewaRows.filter((r) => r.status === 'disbursed').reduce((s, r) => s + Number(r.amount) + Number(r.fee), 0);
   const feeTotal = fees.filter((f) => f.status === 'completed').reduce((s, f) => s + Number(f.fee), 0);
-  const active = S.employees.filter((e) => e.active).length;
+  const active = S.employees.filter((e) => workingOn(e, today)).length;
   const stat = (label, value, sub, t) => h('button', { class: 'stat', onclick: t ? () => go(t) : null },
     h('small', {}, label), h('strong', {}, value), sub ? h('span', {}, sub) : null);
 
@@ -98,7 +101,7 @@ async function att(root, date = todayPH()) {
   const redo = () => att(root, date);
   const picker = h('input', { type: 'date', value: date, max: todayPH(), onchange: () => att(root, picker.value) });
 
-  const rows = S.employees.filter((e) => e.active).map((e) => {
+  const rows = S.employees.filter((e) => workingOn(e, date) || logs.some((l) => l.employee_id === e.id)).map((e) => {
     const mine = logs.filter((l) => l.employee_id === e.id);
     const addBtn = editable ? h('button', { class: 'btn small ghost', onclick: () => addPunch(e, date, mine, redo) }, '+ Add punch') : null;
     if (!mine.length) return h('div', { class: 'list-row dim-name' }, h('strong', {}, e.full_name), h('div', { class: 'badges' }, badge('No punch'), addBtn));
@@ -285,7 +288,7 @@ async function payroll(root, periodId) {
       must(sb.from('ewa_requests').select('employee_id,status,amount,fee').eq('period_id', period.id)),
     ]);
     const tables = pickTables(tablesRows, period.end_date);
-    const items = buildPayroll({ employees: S.employees, business: S.business, tables, logs, ots, ewas });
+    const items = buildPayroll({ employees: S.employees, business: S.business, tables, logs, ots, ewas, period });
     const allOk = items.every(checkInvariant);
     const pendingOt = ots.filter((o) => o.status === 'pending').length;
     const lock = h('button', { class: 'btn primary block', disabled: !allOk, onclick: () => busy(lock, async () => {
@@ -423,17 +426,26 @@ async function flags(root) {
 }
 
 // ---------------------------------------------------------------- Team
+let teamView = 'active';
 async function team(root) {
   const where = (e) => e.roaming ? 'Roaming' : (wpName(e.workplace_id) || 'Nearest workplace');
+  const today = todayPH();
+  const current = S.employees.filter((e) => !e.separated_on || e.separated_on >= today);
+  const separated = S.employees.filter((e) => e.separated_on && e.separated_on < today);
+  const shown = teamView === 'active' ? current : separated;
+  const tabBtn = (id, label) => h('button', { class: `chip${teamView === id ? ' on' : ''}`, onclick: () => { teamView = id; team(root); } }, label);
   fill(root,
     h('section', { class: 'card' },
-      h('div', { class: 'row-between' }, h('h3', {}, `Team (${S.employees.filter((e) => e.active).length})`),
+      h('div', { class: 'row-between' }, h('h3', {}, `Team (${current.length})`),
         h('button', { class: 'btn small primary', onclick: () => addWorker(() => team(root)) }, '+ Add worker')),
-      S.employees.map((e) => h('div', { class: 'list-row clickable', onclick: () => editEmp(e, () => team(root)) },
+      h('div', { class: 'chips', style: 'margin:.3rem 0 .4rem' }, tabBtn('active', `Active (${current.length})`), tabBtn('separated', `Separated (${separated.length})`)),
+      shown.length ? null : empty(teamView === 'active' ? 'No active workers yet.' : 'No separated workers.'),
+      shown.map((e) => h('div', { class: 'list-row clickable', onclick: () => editEmp(e, () => team(root)) },
         h('div', {}, h('strong', {}, e.full_name),
           h('small', {}, `${e.position || ''} · ${e.pay_basis === 'daily' ? `${peso(e.rate)}/day` : `${peso(e.rate)}/mo`} · ${e.sched_start.slice(0, 5)}–${e.sched_end.slice(0, 5)} · ${where(e)}`),
           h('small', {}, e.payout_channel ? `${channelLabel(e.payout_channel)} ${maskAccount(e.payout_account)}` : 'no payout account yet')),
         h('div', { class: 'badges' },
+          e.separated_on ? badge(e.separated_on < today ? `Separated ${fmtDate(e.separated_on, { month: 'short', day: 'numeric' })}` : `Leaving · last day ${fmtDate(e.separated_on, { month: 'short', day: 'numeric' })}`, e.separated_on < today ? '' : 'warn') : null,
           !e.user_id && e.invite_code ? badge('Invite pending', 'warn') : !e.user_id ? badge('No app login') : null,
           e.roaming ? badge('Roaming', 'info') : null,
           e.is_mwe ? badge('MWE') : null,
@@ -504,6 +516,26 @@ function showInvite(e) {
     h('a', { class: 'btn ghost block', href: `sms:?&body=${encodeURIComponent(msg)}` }, 'Send by SMS')));
 }
 
+function separateWorker(e, after) {
+  const day = h('input', { type: 'date', value: todayPH(), 'aria-label': 'Last working day' });
+  const reason = h('select', { 'aria-label': 'Reason' }, Object.entries(REASONS).map(([k, v]) => h('option', { value: k }, v)));
+  const note = h('input', { type: 'text', placeholder: 'Note (optional), e.g. resignation letter received Dec 2', 'aria-label': 'Note' });
+  const save = h('button', { class: 'btn primary block', onclick: () => busy(save, async () => {
+    if (!confirm(`Separate ${e.full_name}, last working day ${day.value}?`)) return;
+    await rpc('separate_worker', { p_employee: e.id, p_last_day: day.value, p_reason: reason.value, p_note: note.value || null });
+    await load(); s.close(); toast(`${e.full_name}: separation saved`, 'ok'); after();
+  }) }, 'Save separation');
+  const field = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
+  const s = sheet(`Separate · ${e.full_name}`, h('div', { class: 'stack' },
+    field('Last working day', day), field('Reason', reason), note,
+    h('ul', { class: 'steps' },
+      h('li', {}, 'Sahod Agad turns off now. Clock-in works until the last day, then stops.'),
+      h('li', {}, 'Final pay comes in the cutoff that holds the last day, with any Sahod Agad recovered. If final pay is smaller, you absorb the difference: the worker owes nothing.'),
+      h('li', {}, 'After that cutoff they get no more payroll lines. Records and payslips are kept; they can still sign in to see them.'),
+      h('li', {}, 'Release final pay and a certificate of employment on time (DOLE rules; check the current advisory).')),
+    save));
+}
+
 function editEmp(e, after) {
   const f = workerFields(e);
   const save = h('button', { class: 'btn primary block', onclick: () => busy(save, async () => {
@@ -522,7 +554,15 @@ function editEmp(e, after) {
     }) }, e.invite_code ? 'New invite code (old one stops working)' : 'Create invite');
     inviteBtns = [e.invite_code ? h('button', { class: 'btn ghost block', onclick: () => { s.close(); showInvite(e); } }, 'Show invite') : null, again];
   }
-  const s = sheet(e.full_name, h('div', { class: 'stack' }, inviteBtns, f.el, save));
+  const sepBtn = e.separated_on
+    ? h('button', { class: 'btn ghost block', onclick: () => busy(sepBtn, async () => {
+        if (!confirm(`Rehire ${e.full_name}? Clock-in and Sahod Agad turn back on.`)) return;
+        await rpc('rehire_worker', { p_employee: e.id }); await load(); s.close(); toast('Rehired', 'ok'); after();
+      }) }, 'Rehire')
+    : h('button', { class: 'btn ghost block danger-text', onclick: () => { s.close(); separateWorker(e, after); } }, 'Separate employee (resigned, end of contract…)');
+  const sepInfo = e.separated_on ? h('div', { class: 'note warn' },
+    `Last working day ${fmtDate(e.separated_on)} · ${REASONS[e.separation_reason] || e.separation_reason}`, e.separation_note ? ` · ${e.separation_note}` : '') : null;
+  const s = sheet(e.full_name, h('div', { class: 'stack' }, sepInfo, inviteBtns, f.el, save, sepBtn));
 }
 
 boot();

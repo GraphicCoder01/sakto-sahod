@@ -4,7 +4,7 @@
 
 **Project:** Earned-Wage Payroll App for Micro-Employers (nationwide; launch market Baguio City and Pangasinan) · Module 6 Final Project, SLU
 **Stack:** Vercel + Supabase + HTML/CSS/JS (no build step)
-**Last updated:** 8 Dec 2026, 3 PM · **Checkpoint:** CP-007 (5 real owner interviews, Baguio City + Pangasinan, synthesized; towns on records to correct. CP-006 to deploy)
+**Last updated:** 8 Dec 2026, 3 PM · **Checkpoint:** CP-008 (employee separation built and tested locally; to deploy: migration 005 + app files. CP-006 is live)
 **Due:** 9 Dec 2026 (see risk R1)
 
 ---
@@ -74,6 +74,7 @@
 | D18 (new) | **Three roles:** super admin (platform) → owner → worker. Super admin generates **company codes**; an owner's sign-up with one creates a **payroll account** = one company/entity (business row + owner profile + first workplace + open cutoff); everyone in it sees only that account | Team decision (9 Dec): the platform controls who can open a payroll account |
 | D19 (new) | New payroll accounts start **verification pending**: attendance and workers work; **Sahod Agad and payouts are refused server-side** until the super admin verifies (permit, TIN). Super admin can **disable** an account (clock-in, EWA, payouts stop) | Employer KYC / anti-fake-business; answers "what stops a fake company?" |
 | D20 (new) | **Launch market changed from Ilocos Sur to Baguio City and Pangasinan**, where the interviews were done; expand across Northern Luzon after. Demo data stays a Vigan business (Region I wage ₱480 also applies in Pangasinan) | The evidence and first customers are there |
+| D21 (new) | **Employee separation:** owner records last working day + reason (resigned / end of contract / terminated / other). Sahod Agad off immediately; clock-in closed after the last day; final pay in the cutoff holding the last day (monthly rate prorated by calendar days); if final pay < Sahod Agad taken, the **employer absorbs the shortfall** (logged as `ewa_written_off`, no debt collection from the worker); no payroll lines afterwards; records and payslips kept; Rehire undoes it | Resigned workers kept their login, Sahod Agad and (monthly) pay; answers Q&A "what if the worker quits before payday?" |
 | D11 (new) | Payout-account change → 24 h cooling-off + flag; withdrawal within 72 h of a change → flag | AMLC mule pattern; AFASA |
 
 ---
@@ -98,6 +99,7 @@
 | R15 (new) | Super admin login must exist for the admin screen | Create `admin@example.com` in Supabase, then run `seed.sql` (or the SQL line at the bottom of migration 004) |
 | R16 (new) | Demo business is in Vigan while interviews and launch are Baguio/Pangasinan | Say so in the demo ("sample business"), or move the demo business to Pangasinan later. Baguio (CAR) has a different minimum wage from Region I |
 | R17 (new) | Flat ₱25 fee on small withdrawals (₱100–200) is a high effective cost | Keep the ₱200 minimum, or tier the fee by amount; disclose before confirm (RA 11765) |
+| R18 (new) | Final-pay timing and certificate of employment rules quoted in the app (DOLE Labor Advisory No. 06, s. 2020: final pay within 30 days; COE within 3 days) are **not verified** | VERIFY in the regulatory memo before quoting |
 | R10 (new) | Demo state | After paying a cutoff, EWA is closed until "Start next cutoff". Re-run `seed.sql` before each rehearsal and before the slot |
 
 ### VERIFY list
@@ -166,3 +168,4 @@ docs/plan.md checkpoint.md progress.xlsx interviews.md
 | CP-007 | 9 Dec 2026 | Added `docs/interviews.md`: interview template, 5 records (all marked SAMPLE by the team), synthesis table, patterns, product gaps (weekly payroll, offline clock-in, shared device, small-bale fee) and the pricing question (₱50/active worker/month vs ₱25 per withdrawal). Added R16 (samples are not evidence), R17 (small-withdrawal fee). Tracker: T088 done; T089, T090, T093 in progress; T131 to T133 added. |
 | CP-007b | 9 Dec 2026 | Team confirmed the 5 interviews are **real**, done in **Baguio City and Pangasinan**; relabelled R1 to R5, removed SAMPLE flags, marked towns to correct, noted no worker interviews yet. R16 now covers the town/launch-market mismatch. Tracker T089, T090 done. |
 | CP-007c | 9 Dec 2026 | Launch market changed to **Baguio City and Pangasinan** (D20); interview towns set to Baguio City / Pangasinan (none in Ilocos). |
+| CP-008 | 9 Dec 2026 | Built employee separation (migration 005, Team → Separate employee / Rehire, Active/Separated filter, worker "no longer active" screen, final-pay handling in payroll and lock). Tested: separation blocks Sahod Agad and post-last-day clock-in, worker cannot separate others, write-off when final pay < EWA, settle with ₱0 net, rehire; headless UI run; regression; 13 payroll test groups pass. Added D21, R18. Still open from the team's requests: required permit/TIN/address at company sign-up (T135), fuller worker record (T136). |

@@ -1,5 +1,5 @@
 -- =====================================================================
--- Sahod Sakto · seed.sql  (run LAST, after migrations/004; re-run any time to RESET the demo)
+-- Sahod Sakto · seed.sql  (run LAST, after migrations/005; re-run any time to RESET the demo)
 --
 -- BEFORE running: create these 4 users in Supabase → Authentication → Users
 -- → "Add user" → "Create new user", tick "Auto Confirm User":

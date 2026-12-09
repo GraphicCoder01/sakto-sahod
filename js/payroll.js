@@ -155,8 +155,13 @@ export function checkInvariant(item) {
  * Build payroll lines from raw rows for a cutoff.
  * logs: attendance_logs rows in the cutoff; ots: ot_requests rows; ewas: ewa_requests rows.
  */
-export function buildPayroll({ employees, business, tables, logs, ots, ewas }) {
-  return employees.filter((e) => e.active !== false).map((e) => {
+const dayCount = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) + 1;
+
+export function buildPayroll({ employees, business, tables, logs, ots, ewas, period = null }) {
+  return employees.filter((e) => e.active !== false)
+    // separated before this cutoff started: already given final pay, no line
+    .filter((e) => !(period && e.separated_on && e.separated_on < period.start_date))
+    .map((e) => {
     const worked = new Set(logs.filter((l) => l.employee_id === e.id && l.type === 'in').map((l) => l.work_date)).size;
     // daily-rate worker with no attendance this cutoff (e.g. a new hire not started yet): no payroll line
     if (e.pay_basis === 'daily' && worked === 0) return null;
@@ -167,6 +172,16 @@ export function buildPayroll({ employees, business, tables, logs, ots, ewas }) {
       .reduce((s, o) => s + o.minutes, 0);
     const ewaDue = ewas.filter((w) => w.employee_id === e.id && w.status === 'disbursed')
       .reduce((s, w) => s + Number(w.amount) + Number(w.fee), 0);
-    return { ...computeItem({ employee: e, business, tables, days, lateMin, otMin, ewaDue }), full_name: e.full_name };
+    // monthly-rate worker leaving inside this cutoff: half-month pay prorated by calendar days up to the last day
+    let employee = e;
+    const finalPay = !!(period && e.separated_on && e.separated_on <= period.end_date);
+    if (finalPay && e.pay_basis === 'monthly') {
+      const share = dayCount(period.start_date, e.separated_on) / dayCount(period.start_date, period.end_date);
+      employee = { ...e, rate: Number(e.rate) * share };
+    }
+    const item = computeItem({ employee, business, tables, days, lateMin, otMin, ewaDue });
+    if (finalPay) item.breakdown.final_pay = `Final pay: last working day ${e.separated_on}` +
+      (e.pay_basis === 'monthly' ? ` (monthly rate prorated ${dayCount(period.start_date, e.separated_on)}/${dayCount(period.start_date, period.end_date)} days)` : '');
+    return { ...item, full_name: finalPay ? `${e.full_name} (final pay)` : e.full_name };
   }).filter(Boolean);
 }

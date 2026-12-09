@@ -25,7 +25,7 @@ Selfie + GPS attendance → payroll (SSS, PhilHealth, Pag-IBIG, withholding) →
 
 > Never put the `service_role` key or the database password in the code, the repo or a chat.
 
-**Fresh install order:** `schema.sql` → `functions.sql` → `rls.sql` → `migrations/002…` → `migrations/003…` → `migrations/004…` → `seed.sql`.
+**Fresh install order:** `schema.sql` → `functions.sql` → `rls.sql` → `migrations/002…` → `migrations/003…` → `migrations/004…` → `migrations/005…` → `seed.sql`.
 
 **Three kinds of accounts:**
 | Role | Who | Page | How they get in |
@@ -38,7 +38,7 @@ A new payroll account starts **verification pending**: workers, workplaces and a
 
 **Let workers sign up with an invite code:** Authentication → Sign In / Providers → Email: keep **Allow new users to sign up** on, and for the demo turn **Confirm email** off (otherwise each worker must click a link in their email first, and Supabase's built-in mailer only sends a few emails per hour).
 
-**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting. `004` adds the **super admin**, **company codes** and **owner sign-up (payroll account)**, and locks money until verified. `003` adds **+ Add worker with invite codes**, **several workplaces**, per-worker workplace and **roaming** workers. After running a new migration, run the new `seed.sql` once.
+**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting. `005` adds **employee separation** (resigned, end of contract, terminated) with final pay and rehire. `004` adds the **super admin**, **company codes** and **owner sign-up (payroll account)**, and locks money until verified. `003` adds **+ Add worker with invite codes**, **several workplaces**, per-worker workplace and **roaming** workers. After running a new migration, run the new `seed.sql` once.
 
 **Reset the demo any time:** run `supabase/seed.sql` again. It rebuilds the business, the current cutoff and attendance relative to today's date.
 

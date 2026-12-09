@@ -113,6 +113,23 @@ test('one day worked never goes negative; zero days gives no line', () => {
   assert.equal(lines.length, 0);
 });
 
+test('separation: gone before the cutoff → no line; leaving inside it → final pay, monthly prorated', () => {
+  const period = { start_date: '2026-12-01', end_date: '2026-12-15' };
+  const lines = buildPayroll({ period, business: BIZ, tables: T, ots: [], ewas: [],
+    employees: [
+      { id: 'old', full_name: 'Left Nov', pay_basis: 'monthly', rate: 24000, separated_on: '2026-11-28' },
+      { id: 'mid', full_name: 'Leaves 5th', pay_basis: 'monthly', rate: 24000, separated_on: '2026-12-05' },
+      { id: 'd', full_name: 'Daily leaver', pay_basis: 'daily', rate: 480, separated_on: '2026-12-03' },
+    ],
+    logs: [{ employee_id: 'd', type: 'in', work_date: '2026-12-01', late_min: 0 }, { employee_id: 'd', type: 'in', work_date: '2026-12-02', late_min: 0 }] });
+  assert.equal(lines.length, 2);
+  const mid = lines.find((l) => l.employee_id === 'mid');
+  assert.equal(mid.basic, 4000);          // 24,000 × 5/15 ÷ 2
+  assert.ok(mid.full_name.includes('final pay'));
+  assert.equal(lines.find((l) => l.employee_id === 'd').basic, 960);
+  lines.forEach((l) => assert.ok(checkInvariant(l)));
+});
+
 test('invariant holds across 2,000 random cases (centavo-exact)', () => {
   for (let k = 0; k < 2000; k++) {
     const monthly = Math.random() < 0.3;

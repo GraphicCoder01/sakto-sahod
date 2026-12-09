@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Sahod Sakto (working name) · schema.sql
--- Fresh install order: schema.sql → functions.sql → rls.sql → migrations/002 → migrations/003 → migrations/004 → seed.sql
+-- Fresh install order: schema.sql → functions.sql → rls.sql → migrations/002 → migrations/003 → migrations/004 → migrations/005 → seed.sql
 -- Re-runnable: drops and recreates the app tables (NOT auth users).
 -- =====================================================================
 

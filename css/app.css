@@ -197,3 +197,5 @@ ol.steps { margin: .3rem 0 0; padding-left: 1.2rem; line-height: 1.6; font-size:
 .list-row.clickable { cursor: pointer; }
 .join-hello { background: var(--ok-soft); color: var(--ok); padding: .6rem .8rem; border-radius: 10px; font-weight: 600; }
 .note.bad-note { background: var(--bad-soft); color: var(--bad); }
+.chip.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+.danger-text { color: var(--bad); }
