@@ -1,12 +1,12 @@
 -- =====================================================================
 -- Sahod Sakto (working name) · schema.sql
--- Fresh install order: schema.sql → functions.sql → rls.sql → migrations/002 → migrations/003 → migrations/004 → migrations/005 → migrations/006 → seed.sql
+-- Fresh install order: schema.sql → functions.sql → rls.sql → migrations/002 → migrations/003 → migrations/004 → migrations/005 → migrations/006 → migrations/007 → seed.sql
 -- Re-runnable: drops and recreates the app tables (NOT auth users).
 -- =====================================================================
 
 create extension if not exists pgcrypto;
 
-drop table if exists public.company_invites, public.workplaces, public.risk_flags, public.audit_log, public.consents,
+drop table if exists public.subscription_invoices, public.company_invites, public.workplaces, public.risk_flags, public.audit_log, public.consents,
   public.contribution_tables, public.payouts, public.ewa_requests,
   public.payroll_items, public.payroll_periods, public.ot_requests,
   public.attendance_logs, public.employees, public.profiles, public.businesses cascade;

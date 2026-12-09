@@ -1,5 +1,5 @@
 -- =====================================================================
--- Sahod Sakto · seed.sql  (run LAST, after migrations/006; re-run any time to RESET the demo)
+-- Sahod Sakto · seed.sql  (run LAST, after migrations/007; re-run any time to RESET the demo)
 --
 -- BEFORE running: create these 4 users in Supabase → Authentication → Users
 -- → "Add user" → "Create new user", tick "Auto Confirm User":
@@ -146,6 +146,17 @@ begin
       workplace_id, invite_code, invite_expires_at)
   values (v_biz, 'Joy Ancheta', 'Server (new hire)', 'daily', 480, '10:00', '19:00', true, v_wp,
       public._new_invite_code(), now() + interval '7 days');
+
+  -- subscription: demo business is a paying customer, this month already paid
+  update public.businesses set sub_status = 'active',
+         paid_until = (date_trunc('month', v_today) + interval '1 month - 1 day')::date,
+         trial_ends = v_today - 30
+   where id = v_biz;
+  insert into public.subscription_invoices (business_id, period_month, billable_workers, price_per_worker, min_monthly,
+         amount, status, due_date, paid_at, payment_method, payment_ref)
+  select v_biz, date_trunc('month', v_today)::date, public.billable_workers(v_biz, v_today), 50, 250,
+         greatest(250, public.billable_workers(v_biz, v_today) * 50), 'paid', date_trunc('month', v_today)::date + 7,
+         now(), 'gcash', 'SAMPLE-GC-' || to_char(v_today, 'YYMMDD');
 
   -- platform super admin, if that login exists (Authentication → Users: admin@example.com)
   insert into public.profiles (user_id, role, business_id, full_name)
