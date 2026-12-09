@@ -25,7 +25,7 @@ Selfie + GPS attendance → payroll (SSS, PhilHealth, Pag-IBIG, withholding) →
 
 > Never put the `service_role` key or the database password in the code, the repo or a chat.
 
-**Fresh install order:** `schema.sql` → `functions.sql` → `rls.sql` → `migrations/002…` → `migrations/003…` → `migrations/004…` → `migrations/005…` → `migrations/006…` → `seed.sql`.
+**Fresh install order:** `schema.sql` → `functions.sql` → `rls.sql` → `migrations/002…` → `migrations/003…` → `migrations/004…` → `migrations/005…` → `migrations/006…` → `migrations/007…` → `seed.sql`.
 
 **Three kinds of accounts:**
 | Role | Who | Page | How they get in |
@@ -38,7 +38,7 @@ A new payroll account starts **verification pending**: workers, workplaces and a
 
 **Let workers sign up with an invite code:** Authentication → Sign In / Providers → Email: keep **Allow new users to sign up** on, and for the demo turn **Confirm email** off (otherwise each worker must click a link in their email first, and Supabase's built-in mailer only sends a few emails per hour).
 
-**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting. `006` adds the **compliance review** (owner escalates a flag → super admin closes, holds Sahod Agad, releases, or marks reported to the payout partner). `005` adds **employee separation** (resigned, end of contract, terminated) with final pay and rehire. `004` adds the **super admin**, **company codes** and **owner sign-up (payroll account)**, and locks money until verified. `003` adds **+ Add worker with invite codes**, **several workplaces**, per-worker workplace and **roaming** workers. After running a new migration, run the new `seed.sql` once.
+**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting. `007` adds **subscription billing** (Starter plan: ₱50 per active worker per month, minimum ₱250, 30-day trial, 7 grace days; super admin issues invoices and records payments). `006` adds the **compliance review** (owner escalates a flag → super admin closes, holds Sahod Agad, releases, or marks reported to the payout partner). `005` adds **employee separation** (resigned, end of contract, terminated) with final pay and rehire. `004` adds the **super admin**, **company codes** and **owner sign-up (payroll account)**, and locks money until verified. `003` adds **+ Add worker with invite codes**, **several workplaces**, per-worker workplace and **roaming** workers. After running a new migration, run the new `seed.sql` once.
 
 **Reset the demo any time:** run `supabase/seed.sql` again. It rebuilds the business, the current cutoff and attendance relative to today's date.
 
@@ -92,6 +92,7 @@ Tips:
 | Each person sees only their rows; owner sees only their business; selfies private | `rls.sql` |
 | Statutory rates as data, with sources | `contribution_tables` (seeded in `seed.sql`) |
 | Corrections, approvals, KYC, payouts logged; no update/delete on the log | `audit_log` |
+| Subscription: per-business price, trial / active / grace / lapsed / cancelled; lapsed or cancelled blocks new clock-ins, new workers and Sahod Agad (one trigger), but payroll for days worked still runs and pays; invoices + payments recorded by the super admin | `subscription_status()`, `_enforce_subscription()` trigger, `admin_billing()`, `admin_issue_invoice()`, `admin_record_payment()`, `my_billing()` |
 | Rule-based AML flags reviewed by a person; owner escalates; platform compliance officer decides (close / hold Sahod Agad / release / report to partner), note required, audit-logged, owner sees the outcome | `risk_flags`, `owner_flag()`, `admin_flags()`, `admin_resolve_flag()`, admin Compliance tab |
 
 ## Rates loaded (check before the pitch)
