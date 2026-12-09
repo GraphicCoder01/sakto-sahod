@@ -406,23 +406,34 @@ async function payoutsView(root) {
 }
 
 // ---------------------------------------------------------------- Flags (AML)
+const OUTCOME = { false_alarm: ['Closed: false alarm', 'ok'], hold: ['Sahod Agad on hold', 'bad'], released: ['Hold released', 'ok'], reported: ['Reported to payout partner', 'bad'] };
 async function flags(root) {
   const rows = await must(sb.from('risk_flags').select('*').eq('business_id', S.business.id).order('created_at', { ascending: false }).limit(100));
-  const mark = (r, status, btn) => busy(btn, async () => {
-    await must(sb.from('risk_flags').update({ status, reviewed_by: S.profile.user_id, reviewed_at: new Date().toISOString() }).eq('id', r.id));
-    toast(status === 'escalated' ? 'Escalated to the compliance officer' : 'Marked reviewed', 'ok'); flags(root);
+  const act = (r, action, btn) => busy(btn, async () => {
+    let note = null;
+    if (action === 'escalated') {
+      note = prompt('Why are you escalating? (sent to the Sahod Sakto compliance officer)', '');
+      if (note === null) return;
+    }
+    await rpc('owner_flag', { p_flag: r.id, p_action: action, p_note: note });
+    toast(action === 'escalated' ? 'Sent to the Sahod Sakto compliance officer' : 'Marked reviewed', 'ok'); flags(root);
   });
+  const status = (r) => {
+    if (r.outcome) { const [l, k] = OUTCOME[r.outcome] || [r.outcome, '']; return badge(l, k); }
+    if (r.status === 'escalated') return badge('Escalated · waiting for Sahod Sakto', 'warn');
+    return badge(r.status, r.status === 'reviewed' ? 'ok' : '');
+  };
   fill(root, h('section', { class: 'card' }, h('h3', {}, 'Unusual activity'),
     rows.length ? rows.map((r) => {
-      const ok = h('button', { class: 'btn small ghost', onclick: () => mark(r, 'reviewed', ok) }, 'Reviewed');
-      const esc = h('button', { class: 'btn small ghost', onclick: () => mark(r, 'escalated', esc) }, 'Escalate');
+      const ok = h('button', { class: 'btn small ghost', onclick: () => act(r, 'reviewed', ok) }, 'Reviewed');
+      const esc = h('button', { class: 'btn small ghost', onclick: () => act(r, 'escalated', esc) }, 'Escalate');
       return h('div', { class: 'list-row' }, h('div', {}, h('strong', {}, name(r.employee_id), ' · ', r.kind.replaceAll('_', ' ')),
-        h('small', {}, fmtDateTime(r.created_at), ' · ', r.detail)),
-        r.status === 'open' ? h('div', { class: 'badges' }, ok, esc) : badge(r.status, r.status === 'escalated' ? 'bad' : 'ok'));
+        h('small', {}, fmtDateTime(r.created_at), ' · ', r.detail),
+        r.resolution_note ? h('small', {}, r.outcome ? 'Sahod Sakto: ' : 'Your note: ', r.resolution_note) : null),
+        r.status === 'open' ? h('div', { class: 'badges' }, ok, esc) : status(r));
     }) : empty('No flags.'),
     h('p', { class: 'fine' }, 'Rules: repeated near-maximum withdrawals; withdrawal within 72 h of a payout-account change; account changes (24 h cooling-off). ',
-      'Flags are rule-based and reviewed by a person (no AI decisions). Escalations go to the compliance officer (',
-      S.business.compliance_officer || 'unassigned', '); where required, the licensed partner files an STR with the AMLC within 5 working days.')));
+      'Flags are rule-based and reviewed by a person (no AI decisions). Escalate what you cannot explain: the Sahod Sakto compliance officer reviews it, can put the worker\'s Sahod Agad on hold, and if it is suspicious our licensed payout partner (the covered institution) files a report with the AMLC within 5 working days.')));
 }
 
 // ---------------------------------------------------------------- Team

@@ -20,10 +20,10 @@ function render() {
     h('header', { class: 'top' },
       h('div', {}, h('div', { class: 'brand' }, APP_NAME, h('span', { class: 'role' }, 'Platform admin')), h('small', {}, 'Payroll accounts and company codes')),
       h('button', { class: 'btn small ghost light', onclick: signOut }, 'Sign out')),
-    h('nav', { class: 'tabs', role: 'tablist' }, [['accounts', 'Payroll accounts'], ['codes', 'Company codes']].map(([id, label]) =>
+    h('nav', { class: 'tabs', role: 'tablist' }, [['accounts', 'Payroll accounts'], ['compliance', 'Compliance'], ['codes', 'Company codes']].map(([id, label]) =>
       h('button', { role: 'tab', class: tab === id ? 'on' : '', 'aria-selected': String(tab === id), onclick: () => { tab = id; render(); } }, label))),
     h('main', { class: 'wrap wide' }, content));
-  (tab === 'accounts' ? accounts : codes)(content).catch((e) => fill(content, empty(e.message)));
+  ({ accounts, codes, compliance })[tab](content).catch((e) => fill(content, empty(e.message)));
 }
 
 // ---------------------------------------------------------------- Payroll accounts
@@ -64,6 +64,47 @@ async function accounts(root) {
       h('p', { class: 'fine' }, 'Verify only after checking the permit (Mayor\'s permit / DTI / SEC) and TIN against the documents. ',
         'Until verified, the account can add workers and record attendance, but Sahod Agad and payouts stay locked (employer KYC). ',
         'DEMO: verification is a manual check here; production uses the licensed partner\'s KYB checks.')));
+}
+
+// ---------------------------------------------------------------- Compliance (escalated flags)
+async function compliance(root) {
+  const list = await rpc('admin_flags');
+  const waiting = list.filter((f) => f.status === 'escalated');
+  const OUT = { false_alarm: ['Closed: false alarm', 'ok'], hold: ['Sahod Agad on hold', 'bad'], released: ['Hold released', 'ok'], reported: ['Reported to partner', 'bad'] };
+  const decide = (f, action, label) => {
+    const note = h('input', { type: 'text', placeholder: 'Note (required): what you checked and why', 'aria-label': 'Decision note' });
+    const go = h('button', { class: 'btn primary block', onclick: () => busy(go, async () => {
+      await rpc('admin_resolve_flag', { p_flag: f.id, p_action: action, p_note: note.value });
+      s.close(); toast(`${label}: saved`, 'ok'); compliance(root);
+    }) }, label);
+    const help = {
+      close: 'Closes the flag as a false alarm. The owner sees your note.',
+      hold: `Stops Sahod Agad for ${f.employee_name || 'this worker'} until you release it. Pay on payday is not affected.`,
+      release: 'Turns Sahod Agad back on for this worker and closes the flag.',
+      report: 'Records that the case was sent to the licensed payout partner, which as the covered institution files any suspicious transaction report with the AMLC within 5 working days. Keep the hold on if money should not move.',
+    }[action];
+    const s = sheet(label, h('div', { class: 'stack' }, h('p', { class: 'muted' }, help), note, go));
+  };
+  const card = (f) => {
+    const [ol, ok] = f.outcome ? (OUT[f.outcome] || [f.outcome, '']) : ['Waiting for review', 'warn'];
+    const btn = (action, label, cls = 'ghost') => h('button', { class: `btn small ${cls}`, onclick: () => decide(f, action, label) }, label);
+    return h('div', { class: 'list-row' },
+      h('div', {}, h('strong', {}, f.business_name, ' · ', f.employee_name || '—', ' · ', f.kind.replaceAll('_', ' ')),
+        h('small', {}, fmtDateTime(f.created_at), ' · ', f.detail),
+        h('small', {}, `Payout ${f.payout_channel || '—'} ${f.account_masked || ''}${f.payout_account_changed_at ? ` (changed ${fmtDateTime(f.payout_account_changed_at)})` : ''} · Sahod Agad last 7 days: ${f.ewa_7d_count} withdrawal(s), ₱${Number(f.ewa_7d_total).toLocaleString('en-PH')}`),
+        f.resolution_note ? h('small', {}, 'Note: ', f.resolution_note) : null),
+      h('div', { class: 'badges' }, badge(ol, ok), f.ewa_hold ? badge('On hold', 'bad') : null,
+        f.status === 'escalated' ? [btn('close', 'Close: false alarm'), f.ewa_hold ? btn('release', 'Release hold') : btn('hold', 'Hold Sahod Agad'), btn('report', 'Report to partner')] : null));
+  };
+  fill(root,
+    h('div', { class: 'stats' },
+      h('div', { class: 'stat' }, h('small', {}, 'Escalated, waiting'), h('strong', {}, waiting.length)),
+      h('div', { class: 'stat' }, h('small', {}, 'Workers on hold'), h('strong', {}, new Set(list.filter((f) => f.ewa_hold).map((f) => f.employee_id)).size))),
+    h('section', { class: 'card' }, h('h3', {}, 'Escalated by owners'), waiting.length ? waiting.map(card) : empty('Nothing waiting.')),
+    h('section', { class: 'card' }, h('h3', {}, 'Decided (last 30 days)'),
+      list.filter((f) => f.status !== 'escalated').map(card),
+      h('p', { class: 'fine' }, 'Every decision needs a note and is saved in the audit log. Rule-based flags, human decisions, no AI. ',
+        'Sahod Sakto does not file STRs itself: the licensed payout partner is the covered institution under the AMLA; we send it the case.')));
 }
 
 // ---------------------------------------------------------------- Company codes

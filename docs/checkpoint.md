@@ -4,7 +4,7 @@
 
 **Project:** Earned-Wage Payroll App for Micro-Employers (nationwide; launch market Baguio City and Pangasinan) · Module 6 Final Project, SLU
 **Stack:** Vercel + Supabase + HTML/CSS/JS (no build step)
-**Last updated:** 8 Dec 2026, 3 PM · **Checkpoint:** CP-008 (employee separation built and tested locally; to deploy: migration 005 + app files. CP-006 is live)
+**Last updated:** 8 Dec 2026, 3 PM · **Checkpoint:** CP-009 (compliance review built and tested locally; to deploy: migrations 005 + 006 + app files. CP-006 is live)
 **Due:** 9 Dec 2026 (see risk R1)
 
 ---
@@ -75,6 +75,7 @@
 | D19 (new) | New payroll accounts start **verification pending**: attendance and workers work; **Sahod Agad and payouts are refused server-side** until the super admin verifies (permit, TIN). Super admin can **disable** an account (clock-in, EWA, payouts stop) | Employer KYC / anti-fake-business; answers "what stops a fake company?" |
 | D20 (new) | **Launch market changed from Ilocos Sur to Baguio City and Pangasinan**, where the interviews were done; expand across Northern Luzon after. Demo data stays a Vigan business (Region I wage ₱480 also applies in Pangasinan) | The evidence and first customers are there |
 | D21 (new) | **Employee separation:** owner records last working day + reason (resigned / end of contract / terminated / other). Sahod Agad off immediately; clock-in closed after the last day; final pay in the cutoff holding the last day (monthly rate prorated by calendar days); if final pay < Sahod Agad taken, the **employer absorbs the shortfall** (logged as `ewa_written_off`, no debt collection from the worker); no payroll lines afterwards; records and payslips kept; Rehire undoes it | Resigned workers kept their login, Sahod Agad and (monthly) pay; answers Q&A "what if the worker quits before payday?" |
+| D22 (new) | **Compliance review:** owner can only mark a flag Reviewed or Escalate it (with a note) through `owner_flag()` (direct edits removed). Escalated flags go to the super admin's **Compliance** tab with context (payout changes, last 7 days of Sahod Agad). Decisions: **Close (false alarm)**, **Hold Sahod Agad** for that worker (payday pay unaffected), **Release hold**, **Report to partner** (the licensed payout partner, as covered institution, files any STR with the AMLC). Note required, audit-logged, owner sees the outcome | "Escalated" went nowhere; answers "escalated to whom?" |
 | D11 (new) | Payout-account change → 24 h cooling-off + flag; withdrawal within 72 h of a change → flag | AMLC mule pattern; AFASA |
 
 ---
@@ -169,3 +170,4 @@ docs/plan.md checkpoint.md progress.xlsx interviews.md
 | CP-007b | 9 Dec 2026 | Team confirmed the 5 interviews are **real**, done in **Baguio City and Pangasinan**; relabelled R1 to R5, removed SAMPLE flags, marked towns to correct, noted no worker interviews yet. R16 now covers the town/launch-market mismatch. Tracker T089, T090 done. |
 | CP-007c | 9 Dec 2026 | Launch market changed to **Baguio City and Pangasinan** (D20); interview towns set to Baguio City / Pangasinan (none in Ilocos). |
 | CP-008 | 9 Dec 2026 | Built employee separation (migration 005, Team → Separate employee / Rehire, Active/Separated filter, worker "no longer active" screen, final-pay handling in payroll and lock). Tested: separation blocks Sahod Agad and post-last-day clock-in, worker cannot separate others, write-off when final pay < EWA, settle with ₱0 net, rehire; headless UI run; regression; 13 payroll test groups pass. Added D21, R18. Still open from the team's requests: required permit/TIN/address at company sign-up (T135), fuller worker record (T136). |
+| CP-009 | 9 Dec 2026 | Built the compliance review (migration 006, admin Compliance tab, owner flag actions via RPC, worker Sahod Agad hold). Tested: owner can't edit outcomes, note required, non-admin blocked, hold blocks Sahod Agad, release reopens it, admin counts escalated flags; headless run owner escalate → admin hold → worker sees hold → owner sees outcome; regression. Added D22. |
