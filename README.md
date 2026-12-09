@@ -25,7 +25,7 @@ Selfie + GPS attendance → payroll (SSS, PhilHealth, Pag-IBIG, withholding) →
 
 > Never put the `service_role` key or the database password in the code, the repo or a chat.
 
-**Fresh install order:** `schema.sql` → `functions.sql` → `rls.sql` → `migrations/002…` → `migrations/003…` → `migrations/004…` → `migrations/005…` → `migrations/006…` → `migrations/007…` → `seed.sql`.
+**Fresh install order:** `schema.sql` → `functions.sql` → `rls.sql` → `migrations/002…` → `migrations/003…` → `migrations/004…` → `migrations/005…` → `migrations/006…` → `migrations/007…` → `migrations/008…` → `seed.sql`.
 
 **Three kinds of accounts:**
 | Role | Who | Page | How they get in |
@@ -38,9 +38,21 @@ A new payroll account starts **verification pending**: workers, workplaces and a
 
 **Let workers sign up with an invite code:** Authentication → Sign In / Providers → Email: keep **Allow new users to sign up** on, and for the demo turn **Confirm email** off (otherwise each worker must click a link in their email first, and Supabase's built-in mailer only sends a few emails per hour).
 
-**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting. `007` adds **subscription billing** (Starter plan: ₱50 per active worker per month, minimum ₱250, 30-day trial, 7 grace days; super admin issues invoices and records payments). `006` adds the **compliance review** (owner escalates a flag → super admin closes, holds Sahod Agad, releases, or marks reported to the payout partner). `005` adds **employee separation** (resigned, end of contract, terminated) with final pay and rehire. `004` adds the **super admin**, **company codes** and **owner sign-up (payroll account)**, and locks money until verified. `003` adds **+ Add worker with invite codes**, **several workplaces**, per-worker workplace and **roaming** workers. After running a new migration, run the new `seed.sql` once.
+**Upgrading an existing database:** run the files in `supabase/migrations/` in number order (each is safe to re-run). `008` adds **PayMongo payouts** (see section 1b). `002` adds editing of clock-outs, adding a missed punch, and the in-app workplace setting. `007` adds **subscription billing** (Starter plan: ₱50 per active worker per month, minimum ₱250, 30-day trial, 7 grace days; super admin issues invoices and records payments). `006` adds the **compliance review** (owner escalates a flag → super admin closes, holds Sahod Agad, releases, or marks reported to the payout partner). `005` adds **employee separation** (resigned, end of contract, terminated) with final pay and rehire. `004` adds the **super admin**, **company codes** and **owner sign-up (payroll account)**, and locks money until verified. `003` adds **+ Add worker with invite codes**, **several workplaces**, per-worker workplace and **roaming** workers. After running a new migration, run the new `seed.sql` once.
 
 **Reset the demo any time:** run `supabase/seed.sql` again. It rebuilds the business, the current cutoff and attendance relative to today's date.
+
+### 1b. PayMongo payouts (test mode, free)
+
+PayMongo is a BSP-licensed e-money issuer. It moves the money; the app only computes and instructs. Test mode moves no real money and costs nothing.
+
+1. Sign up at paymongo.com and open **Developers → API keys**. Copy the **secret test key** (`sk_test_…`). Never paste it in `config.js`, GitHub or a chat.
+2. Supabase → **Edge Functions** → deploy `supabase/functions/paymongo-payout/index.ts` as a function named **paymongo-payout** (Dashboard: *Deploy a new function → Via editor*, or CLI: `supabase functions deploy paymongo-payout`).
+3. Supabase → **Edge Functions → Secrets** → add `PAYMONGO_SECRET_KEY` = your `sk_test_…` key. Optional: `PAYMONGO_SOURCE_NUMBER`, `PAYMONGO_SOURCE_NAME` if the function cannot read your wallet.
+4. In PayMongo, activate your **Wallet** (Money Movement). Payouts are sent from it.
+5. Sign in as super admin → **Payroll accounts** → **Use PayMongo** on the account.
+
+Now Sahod Agad and payroll payouts are saved as *pending*, sent through PayMongo (InstaPay; PESONet above ₱50,000) and updated to *Sent* or *Failed*. In test mode the sandbox decides the result by account number: a worker's normal number is sent as `999999990001` (succeeds); save `999999990002` as a worker's account to demo a failure. A failed Sahod Agad is marked *Failed · not deducted*, so the worker is not charged on payday; a failed salary has **Send again** in Payouts. An `sk_live_` key is refused unless `PAYMONGO_ALLOW_LIVE=true` is set.
 
 ### 2. GitHub + Vercel
 1. Push this folder to a new GitHub repo.
