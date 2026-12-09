@@ -23,6 +23,7 @@ async function load() {
   S.business = await must(sb.from('businesses').select('*').eq('owner_id', S.profile.user_id).single());
   S.employees = await must(sb.from('employees').select('*').eq('business_id', S.business.id).order('full_name'));
   S.workplaces = await must(sb.from('workplaces').select('*').eq('business_id', S.business.id).order('created_at'));
+  S.billing = await rpc('my_billing').catch(() => null);
   S.periods = await must(sb.from('payroll_periods').select('*').eq('business_id', S.business.id).order('start_date', { ascending: false }));
 }
 
@@ -48,7 +49,23 @@ function render() {
 }
 const go = (t) => { tab = t; render(); };
 const isVerified = () => ['verified', 'simulated_verified'].includes(S.business.kyc_status);
+const SUB = { trial: ['Free trial', 'info'], active: ['Subscription active', 'ok'], grace: ['Payment overdue', 'warn'], lapsed: ['Subscription lapsed', 'bad'], cancelled: ['Cancelled', 'bad'] };
+function subBanner() {
+  const b = S.billing; if (!b) return null;
+  if (b.status === 'lapsed' || b.status === 'cancelled') return h('div', { class: 'note bad-note' }, h('strong', {}, 'Subscription ', b.status === 'cancelled' ? 'cancelled. ' : 'lapsed. '),
+    'New clock-ins, new workers and Sahod Agad are paused. You can still run and pay payroll for days already worked. Contact Sahod Sakto to pay.');
+  if (b.status === 'grace') return h('div', { class: 'note warn' }, h('strong', {}, 'Payment overdue. '),
+    `Please pay your subscription. After ${b.grace_days} grace days, clock-in and Sahod Agad pause.`);
+  if (b.status === 'trial') return h('div', { class: 'note' }, h('strong', {}, `Free trial until ${fmtDate(b.trial_ends)}. `),
+    `Then ${peso(b.price_per_worker)} per active worker per month (minimum ${peso(b.min_monthly)}).`);
+  return null;
+}
 function accountBanner() {
+  const sb_ = subBanner();
+  const kyc = kycBanner();
+  return sb_ || kyc ? h('div', {}, sb_, kyc) : null;
+}
+function kycBanner() {
   if (S.business.status === 'disabled') return h('div', { class: 'note bad-note' }, 'This payroll account is disabled by Sahod Sakto. Clock-in, Sahod Agad and payouts are stopped. Contact support.');
   if (!isVerified()) return h('div', { class: 'note warn' }, h('strong', {}, 'Verification pending. '),
     'You can add workers, set workplaces and record attendance now. Sahod Agad and payouts unlock after Sahod Sakto verifies your permit and TIN.');
@@ -87,8 +104,27 @@ async function home(root) {
       p ? [row('Dates', `${md(p.start_date)} – ${fmtDate(p.end_date)}`), row('Payday', fmtDate(p.pay_date)), row('Status', p.status),
         h('button', { class: 'btn primary', onclick: () => go('payroll') }, 'Run payroll')]
         : [empty('No open cutoff.'), h('button', { class: 'btn primary', onclick: () => go('payroll') }, 'Go to payroll')]),
+    subscriptionCard(),
     h('section', { class: 'card' }, h('h3', {}, 'Platform fees recorded (all time)'), row('Fees', peso(feeTotal)),
       h('p', { class: 'fine' }, `${peso(S.business.ewa_fee)} per ${EWA_NAME} withdrawal (paid by the worker, shown before confirm) and ${peso(S.business.payout_fee)} per payroll payout (paid by you).`)));
+}
+
+function subscriptionCard() {
+  const b = S.billing; if (!b) return null;
+  const [label, kind] = SUB[b.status] || [b.status, ''];
+  return h('section', { class: 'card' },
+    h('div', { class: 'row-between' }, h('h3', {}, 'Subscription · Starter plan'), badge(label, kind)),
+    row('Price', `${peso(b.price_per_worker)} per active worker / month (minimum ${peso(b.min_monthly)})`),
+    row('Active workers this month', b.billable_this_month),
+    row('Estimated this month', peso(b.estimate_this_month)),
+    b.status === 'trial' ? row('Free trial ends', fmtDate(b.trial_ends)) : row('Paid until', b.paid_until ? fmtDate(b.paid_until) : '—'),
+    h('details', {}, h('summary', {}, `Invoices (${b.invoices.length})`),
+      b.invoices.length ? b.invoices.map((i) => h('div', { class: 'list-row' },
+        h('div', {}, h('strong', {}, fmtDate(i.period_month, { month: 'long', year: 'numeric' }), ' · ', peso(i.amount)),
+          h('small', {}, `${i.billable_workers} active workers`, i.status === 'paid' ? ` · paid ${fmtDate(i.paid_at)} via ${i.payment_method} (${i.payment_ref})` : ` · due ${fmtDate(i.due_date)}`)),
+        badge(i.status === 'paid' ? 'Paid' : i.status === 'void' ? 'Void' : 'Due', i.status === 'paid' ? 'ok' : i.status === 'due' ? 'warn' : ''))) : empty('No invoices yet.')),
+    h('p', { class: 'fine' }, 'An active worker is anyone who clocked in that month (or a monthly-rate worker still employed). Seasonal or separated workers who don\'t work cost nothing. ',
+      'Pay by GCash, Maya or bank transfer; Sahod Sakto records the payment.'));
 }
 
 // ---------------------------------------------------------------- Attendance

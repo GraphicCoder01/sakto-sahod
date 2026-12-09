@@ -1,4 +1,4 @@
-import { sb, must } from './supabase.js';
+import { sb, must, rpc } from './supabase.js';
 import { APP_NAME, EWA_NAME, NOTICE_VERSION } from './config.js';
 import { requireRole, signOut } from './auth.js';
 import { loadConsents, hasRequired, consentScreen, PURPOSES, withdraw } from './consent.js';
@@ -16,6 +16,7 @@ async function load() {
   ctx.employee = await must(sb.from('employees').select('*').eq('user_id', ctx.profile.user_id).single());
   ctx.business = await must(sb.from('businesses').select('*').eq('id', ctx.employee.business_id).single());
   ctx.consents = await loadConsents(ctx.profile.user_id);
+  ctx.subStatus = await rpc('my_subscription_status').catch(() => null);
   ctx.workplace = ctx.employee.workplace_id
     ? (await must(sb.from('workplaces').select('*').eq('id', ctx.employee.workplace_id))).at(0) || null : null;
 }
@@ -33,7 +34,7 @@ function shell(content) {
     h('header', { class: 'top' },
       h('div', {}, h('div', { class: 'brand' }, APP_NAME), h('small', {}, ctx.business.name)),
       h('div', { class: 'hello' }, 'Hi, ', ctx.employee.full_name.split(' ')[0])),
-    h('main', { class: 'wrap' }, ctx.business.status === 'disabled' ? h('div', { class: 'note bad-note' }, 'Your employer\'s payroll account is disabled. Contact your employer.') : null, content),
+    h('main', { class: 'wrap' }, ['lapsed', 'cancelled'].includes(ctx.subStatus) ? h('div', { class: 'note bad-note' }, 'Clock-in and Sahod Agad are paused: your employer\'s Sahod Sakto subscription needs renewal. Your pay for days already worked is not affected.') : null, ctx.business.status === 'disabled' ? h('div', { class: 'note bad-note' }, 'Your employer\'s payroll account is disabled. Contact your employer.') : null, content),
     h('nav', { class: 'bottom' }, tabs.map(([id, label, icon]) =>
       h('button', { class: tab === id ? 'on' : '', 'aria-current': tab === id ? 'page' : null,
         onclick: () => { tab = id; render(); } }, h('span', { class: 'ico' }, icon), label))),

@@ -3,7 +3,7 @@
 import { rpc } from './supabase.js';
 import { APP_NAME } from './config.js';
 import { requireRole, signOut } from './auth.js';
-import { fill, h, $, badge, empty, busy, toast, sheet, row, fmtDate, fmtDateTime } from './ui.js';
+import { fill, h, $, badge, empty, busy, toast, sheet, row, fmtDate, fmtDateTime, peso } from './ui.js';
 
 const app = $('#app');
 let tab = 'accounts';
@@ -20,10 +20,10 @@ function render() {
     h('header', { class: 'top' },
       h('div', {}, h('div', { class: 'brand' }, APP_NAME, h('span', { class: 'role' }, 'Platform admin')), h('small', {}, 'Payroll accounts and company codes')),
       h('button', { class: 'btn small ghost light', onclick: signOut }, 'Sign out')),
-    h('nav', { class: 'tabs', role: 'tablist' }, [['accounts', 'Payroll accounts'], ['compliance', 'Compliance'], ['codes', 'Company codes']].map(([id, label]) =>
+    h('nav', { class: 'tabs', role: 'tablist' }, [['accounts', 'Payroll accounts'], ['billing', 'Billing'], ['compliance', 'Compliance'], ['codes', 'Company codes']].map(([id, label]) =>
       h('button', { role: 'tab', class: tab === id ? 'on' : '', 'aria-selected': String(tab === id), onclick: () => { tab = id; render(); } }, label))),
     h('main', { class: 'wrap wide' }, content));
-  ({ accounts, codes, compliance })[tab](content).catch((e) => fill(content, empty(e.message)));
+  ({ accounts, codes, compliance, billing })[tab](content).catch((e) => fill(content, empty(e.message)));
 }
 
 // ---------------------------------------------------------------- Payroll accounts
@@ -64,6 +64,63 @@ async function accounts(root) {
       h('p', { class: 'fine' }, 'Verify only after checking the permit (Mayor\'s permit / DTI / SEC) and TIN against the documents. ',
         'Until verified, the account can add workers and record attendance, but Sahod Agad and payouts stay locked (employer KYC). ',
         'DEMO: verification is a manual check here; production uses the licensed partner\'s KYB checks.')));
+}
+
+// ---------------------------------------------------------------- Billing (subscriptions)
+const SUBST = { trial: ['Free trial', 'info'], active: ['Active', 'ok'], grace: ['Overdue (grace)', 'warn'], lapsed: ['Lapsed', 'bad'], cancelled: ['Cancelled', 'bad'] };
+async function billing(root) {
+  const list = await rpc('admin_billing');
+  const mrr = list.filter((c) => c.status === 'active' || c.status === 'grace').reduce((s, c) => s + Number(c.estimate_this_month), 0);
+  const act = (fn, args, btn, msg) => busy(btn, async () => { await rpc(fn, args); toast(msg, 'ok'); billing(root); });
+  const pay = (inv, c) => {
+    const method = h('select', { 'aria-label': 'Method' }, ['gcash', 'maya', 'bank', 'cash'].map((m) => h('option', { value: m }, m === 'gcash' ? 'GCash' : m === 'maya' ? 'Maya' : m === 'bank' ? 'Bank transfer' : 'Cash')));
+    const ref = h('input', { type: 'text', placeholder: 'Payment reference no.', 'aria-label': 'Reference' });
+    const go = h('button', { class: 'btn primary block', onclick: () => busy(go, async () => {
+      await rpc('admin_record_payment', { p_invoice: inv.id, p_method: method.value, p_ref: ref.value }); s.close(); toast('Payment recorded', 'ok'); billing(root);
+    }) }, `Record ${peso(inv.amount)} received`);
+    const s = sheet(`Payment · ${c.name}`, h('div', { class: 'stack' },
+      row('Invoice', fmtDate(inv.period_month, { month: 'long', year: 'numeric' })), row('Amount', peso(inv.amount)), method, ref, go));
+  };
+  const priceSheet = (c) => {
+    const price = h('input', { type: 'number', min: 0, step: 1, value: c.price_per_worker, 'aria-label': 'Price per worker' });
+    const min = h('input', { type: 'number', min: 0, step: 10, value: c.min_monthly, 'aria-label': 'Minimum per month' });
+    const go = h('button', { class: 'btn primary block', onclick: () => busy(go, async () => {
+      await rpc('admin_set_subscription', { p_business: c.id, p_action: 'set_price', p_price: Number(price.value), p_min: Number(min.value) }); s.close(); toast('Price saved', 'ok'); billing(root);
+    }) }, 'Save price');
+    const f = (l, i) => h('label', { class: 'field' }, h('span', {}, l), i);
+    const s = sheet(`Price · ${c.name}`, h('div', { class: 'stack' }, f('₱ per active worker / month', price), f('Minimum ₱ / month', min), go));
+  };
+  fill(root,
+    h('div', { class: 'stats' },
+      h('div', { class: 'stat' }, h('small', {}, 'Paying accounts'), h('strong', {}, list.filter((c) => c.status === 'active').length)),
+      h('div', { class: 'stat' }, h('small', {}, 'On free trial'), h('strong', {}, list.filter((c) => c.status === 'trial').length)),
+      h('div', { class: 'stat' }, h('small', {}, 'Overdue or lapsed'), h('strong', {}, list.filter((c) => ['grace', 'lapsed'].includes(c.status)).length)),
+      h('div', { class: 'stat' }, h('small', {}, 'This month (paying accounts)'), h('strong', {}, peso(mrr)))),
+    h('section', { class: 'card' }, h('h3', {}, 'Subscriptions · Starter plan'),
+      list.map((c) => {
+        const [l, k] = SUBST[c.status] || [c.status, ''];
+        const issue = h('button', { class: 'btn small primary', onclick: () => act('admin_issue_invoice', { p_business: c.id }, issue, 'Invoice issued') }, 'Invoice this month');
+        const trial = h('button', { class: 'btn small ghost', onclick: () => act('admin_set_subscription', { p_business: c.id, p_action: 'extend_trial', p_days: 14 }, trial, 'Trial extended 14 days') }, '+14 days trial');
+        const cancel = c.status === 'cancelled'
+          ? h('button', { class: 'btn small ghost', onclick: () => act('admin_set_subscription', { p_business: c.id, p_action: 'reactivate' }, cancel, 'Reactivated') }, 'Reactivate')
+          : h('button', { class: 'btn small ghost', onclick: () => { if (confirm(`Cancel ${c.name}'s subscription? Clock-in, new workers and Sahod Agad stop; payroll for days worked still runs.`)) act('admin_set_subscription', { p_business: c.id, p_action: 'cancel' }, cancel, 'Cancelled'); } }, 'Cancel');
+        const priceBtn = h('button', { class: 'btn small ghost', onclick: () => priceSheet(c) }, 'Price');
+        return h('div', { class: 'bill-block' },
+          h('div', { class: 'list-row' },
+            h('div', {}, h('strong', {}, c.name),
+              h('small', {}, `${peso(c.price_per_worker)}/active worker · min ${peso(c.min_monthly)} · ${c.billable_this_month} active this month → ${peso(c.estimate_this_month)}`),
+              h('small', {}, c.status === 'trial' ? `Trial ends ${fmtDate(c.trial_ends)}` : `Paid until ${c.paid_until ? fmtDate(c.paid_until) : '—'}`,
+                ` · due ${peso(c.amount_due)} · paid to date ${peso(c.amount_paid)}`)),
+            h('div', { class: 'badges' }, badge(l, k), issue, trial, priceBtn, cancel)),
+          (c.invoices || []).map((i) => h('div', { class: 'list-row sub' },
+            h('div', {}, h('small', {}, `${fmtDate(i.period_month, { month: 'short', year: 'numeric' })} · ${i.billable_workers} workers · ${peso(i.amount)}`,
+              i.status === 'paid' ? ` · paid ${fmtDate(i.paid_at)} via ${i.payment_method} (${i.payment_ref})` : ` · due ${fmtDate(i.due_date)}`)),
+            h('div', { class: 'badges' }, badge(i.status === 'paid' ? 'Paid' : i.status === 'void' ? 'Void' : 'Due', i.status === 'paid' ? 'ok' : i.status === 'due' ? 'warn' : ''),
+              i.status === 'due' ? h('button', { class: 'btn small primary', onclick: () => pay(i, c) }, 'Record payment') : null,
+              i.status === 'due' ? (() => { const v = h('button', { class: 'btn small ghost', onclick: () => act('admin_void_invoice', { p_invoice: i.id }, v, 'Invoice voided') }, 'Void'); return v; })() : null))));
+      }),
+      h('p', { class: 'fine' }, 'Starter plan: ₱50 per active worker per month, minimum ₱250, 30-day free trial, 7 grace days. Active = clocked in that month, or a monthly-rate worker still employed. ',
+        'Lapsed accounts keep their records and can still pay payroll for days worked; new clock-ins, new workers and Sahod Agad pause. DEMO: payments are recorded by hand; production adds a payment provider (GCash / Maya / card auto-billing).')));
 }
 
 // ---------------------------------------------------------------- Compliance (escalated flags)
