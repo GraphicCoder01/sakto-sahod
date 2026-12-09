@@ -5,7 +5,8 @@ import { loadConsents, hasRequired, consentScreen, PURPOSES, withdraw } from './
 import { doPunch } from './attendance.js';
 import { renderEwa, payoutForm } from './ewa.js';
 import { payslipCard } from './payslip.js';
-import { fill, h, $, peso, row, badge, empty, busy, toast, fmtDate, fmtTime, fmtDateTime, todayPH, maskAccount, channelLabel, sheet, simulatedBanner } from './ui.js';
+import { fill, h, $, peso, row, badge, empty, busy, toast, fmtDate, fmtTime, fmtDateTime, todayPH, maskAccount, channelLabel, sheet, simulatedBanner, setPayoutProvider } from './ui.js';
+import { payoutStatus } from './payout.js';
 
 const app = $('#app');
 const ctx = { profile: null, employee: null, business: null, consents: new Map() };
@@ -15,6 +16,7 @@ let clockTimer = null;
 async function load() {
   ctx.employee = await must(sb.from('employees').select('*').eq('user_id', ctx.profile.user_id).single());
   ctx.business = await must(sb.from('businesses').select('*').eq('id', ctx.employee.business_id).single());
+  setPayoutProvider(ctx.business.payout_provider);
   ctx.consents = await loadConsents(ctx.profile.user_id);
   ctx.subStatus = await rpc('my_subscription_status').catch(() => null);
   ctx.workplace = ctx.employee.workplace_id
@@ -156,7 +158,7 @@ async function renderPay(root) {
       payouts.length ? payouts.map((p) => h('div', { class: 'list-row' },
         h('div', {}, h('strong', {}, peso(p.amount)), h('small', {}, p.kind === 'ewa' ? EWA_NAME : 'Salary', ' · ',
           channelLabel(p.channel), ' ', p.account_masked, ' · ', fmtDateTime(p.created_at))),
-        h('small', { class: 'mono' }, p.reference))) : empty('Nothing yet.'),
+        h('div', {}, badge(...payoutStatus(p)), h('small', { class: 'mono' }, ' ', p.reference)))) : empty('Nothing yet.'),
       payouts.length ? simulatedBanner() : null));
 }
 

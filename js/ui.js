@@ -69,7 +69,14 @@ export const badge = (text, kind = '') => h('span', { class: `badge ${kind}` }, 
 export const empty = (text) => h('div', { class: 'empty' }, text);
 export const row = (label, value, cls = '') => h('div', { class: `kv ${cls}` }, h('span', {}, label), h('strong', {}, value));
 
+let payoutProvider = 'simulated';
+/** Set once per page from businesses.payout_provider. */
+export const setPayoutProvider = (p) => { payoutProvider = p || 'simulated'; };
 export function simulatedBanner() {
+  if (payoutProvider === 'paymongo') {
+    return h('div', { class: 'sim-banner' }, 'PAYMONGO TEST MODE · sent through PayMongo (BSP-licensed EMI) sandbox. ',
+      'No real money moves in the demo.');
+  }
   return h('div', { class: 'sim-banner' }, 'SIMULATED PAYOUT · demo only, no real money moves. ',
     'Production routes through a BSP-licensed partner.');
 }

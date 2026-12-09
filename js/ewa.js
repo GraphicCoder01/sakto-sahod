@@ -23,13 +23,14 @@ export async function renderEwa(root, ctx, refresh) {
   try { q = await rpc('ewa_quote'); } catch (e) { fill(root, empty(e.message)); return; }
   parts.push(quoteCard(q, ctx, refresh));
 
+  if (ctx.business?.payout_provider === 'paymongo') await payout.refresh().catch(() => null); // pick up PayMongo results
   const hist = await must(sb.from('ewa_requests').select('*, payouts(reference)')
     .eq('employee_id', employee.id).order('requested_at', { ascending: false }).limit(20));
   parts.push(h('section', { class: 'card' }, h('h3', {}, 'My withdrawals'),
     hist.length ? hist.map((r) => h('div', { class: 'list-row' },
       h('div', {}, h('strong', {}, peso(r.amount)), h('small', {}, fmtDateTime(r.requested_at), ' · fee ', peso(r.fee),
         r.payouts?.[0]?.reference ? ` · ${r.payouts[0].reference}` : '')),
-      badge(r.status === 'settled' ? 'Deducted on payday' : r.status === 'disbursed' ? 'Sent · to deduct' : r.status,
+      badge(r.status === 'settled' ? 'Deducted on payday' : r.status === 'disbursed' ? 'Sent · to deduct' : r.status === 'rejected' ? 'Failed · not deducted' : r.status,
         r.status === 'settled' ? 'ok' : 'warn'))) : empty('No withdrawals yet.')));
 
   fill(root, ...parts);
@@ -89,8 +90,12 @@ function confirmSheet(amount, q, refresh) {
 }
 
 function receiptSheet(r) {
-  sheet(r.replayed ? 'Already sent' : 'Sent', h('div', { class: 'receipt' },
-    h('div', { class: 'check' }, '✓'),
+  const failed = r.status === 'failed' || (r.error && r.status !== 'completed' && r.status !== 'pending');
+  const title = r.replayed ? 'Already sent' : failed ? 'Not sent' : r.status === 'pending' ? 'Sending' : 'Sent';
+  sheet(title, h('div', { class: 'receipt' },
+    h('div', { class: 'check' }, failed ? '!' : r.status === 'pending' ? '…' : '✓'),
+    failed ? h('p', { class: 'bad-text' }, 'The transfer did not go through', r.error ? `: ${r.error}` : '', '. Nothing will be deducted on payday.') : null,
+    !failed && r.status === 'pending' ? h('p', { class: 'fine' }, 'PayMongo is processing it. InstaPay usually lands within minutes.') : null,
     h('div', { class: 'big' }, peso(r.amount)),
     row('To', `${channelLabel(r.channel)} ${r.account_masked}`),
     row('Reference', r.reference),

@@ -29,6 +29,7 @@ function render() {
 // ---------------------------------------------------------------- Payroll accounts
 async function accounts(root) {
   const list = await rpc('admin_companies');
+  const providers = (await rpc('admin_payout_providers').catch(() => null)) || {};
   const pending = list.filter((c) => c.kyc_status !== 'verified');
   const set = (c, args, btn, msg) => busy(btn, async () => {
     await rpc('admin_set_company', { p_business: c.id, p_verified: args.verified ?? null, p_active: args.active ?? null });
@@ -50,6 +51,12 @@ async function accounts(root) {
         const aBtn = h('button', { class: 'btn small ghost',
           onclick: () => { if (active && !confirm(`Disable ${c.name}? Its owner and workers can still sign in, but clock-in, Sahod Agad and payouts stop.`)) return;
             set(c, { active: !active }, aBtn, active ? 'Account disabled' : 'Account re-enabled'); } }, active ? 'Disable' : 'Enable');
+        const pm = providers[c.id] === 'paymongo';
+        const pBtn = h('button', { class: 'btn small ghost', onclick: () => busy(pBtn, async () => {
+          if (!pm && !confirm(`Send ${c.name}'s payouts through PayMongo? The PayMongo key must be saved in Supabase Edge Function secrets first.`)) return;
+          await rpc('admin_set_payout_provider', { p_business: c.id, p_provider: pm ? 'simulated' : 'paymongo' });
+          toast(pm ? 'Payouts back to simulated' : 'Payouts now go through PayMongo', 'ok'); accounts(root);
+        }) }, pm ? 'Use simulated payouts' : 'Use PayMongo');
         return h('div', { class: 'list-row' },
           h('div', {}, h('strong', {}, c.name),
             h('small', {}, `Owner ${c.owner_name || '—'} · ${c.owner_email || '—'}`),
@@ -59,7 +66,8 @@ async function accounts(root) {
             badge(verified ? 'Verified' : 'Verification pending', verified ? 'ok' : 'warn'),
             active ? null : badge('Disabled', 'bad'),
             Number(c.open_flags) ? badge(`${c.open_flags} flags`, 'bad') : null,
-            vBtn, aBtn));
+            badge(pm ? 'PayMongo' : 'Simulated payouts', pm ? 'info' : ''),
+            vBtn, aBtn, pBtn));
       }) : empty('No payroll accounts yet. Create a company code and send it to a business owner.'),
       h('p', { class: 'fine' }, 'Verify only after checking the permit (Mayor\'s permit / DTI / SEC) and TIN against the documents. ',
         'Until verified, the account can add workers and record attendance, but Sahod Agad and payouts stay locked (employer KYC). ',

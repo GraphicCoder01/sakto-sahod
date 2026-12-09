@@ -2,10 +2,10 @@ import { sb, must, rpc } from './supabase.js';
 import { APP_NAME, EWA_NAME } from './config.js';
 import { requireRole, signOut } from './auth.js';
 import { selfieUrl, getLocation } from './attendance.js';
-import { payout } from './payout.js';
+import { payout, payoutStatus, providerLabel } from './payout.js';
 import { pickTables, buildPayroll, checkInvariant } from './payroll.js';
 import { payslipCard } from './payslip.js';
-import { fill, h, $, peso, row, badge, empty, busy, toast, sheet, fmtDate, fmtTime, fmtDateTime, todayPH, maskAccount, channelLabel, simulatedBanner } from './ui.js';
+import { fill, h, $, peso, row, badge, empty, busy, toast, sheet, fmtDate, fmtTime, fmtDateTime, todayPH, maskAccount, channelLabel, simulatedBanner, setPayoutProvider } from './ui.js';
 
 const app = $('#app');
 const S = { profile: null, business: null, employees: [], periods: [], workplaces: [] };
@@ -21,6 +21,7 @@ const md = (d) => fmtDate(d, { month: 'short', day: 'numeric' });
 
 async function load() {
   S.business = await must(sb.from('businesses').select('*').eq('owner_id', S.profile.user_id).single());
+  setPayoutProvider(S.business.payout_provider);
   S.employees = await must(sb.from('employees').select('*').eq('business_id', S.business.id).order('full_name'));
   S.workplaces = await must(sb.from('workplaces').select('*').eq('business_id', S.business.id).order('created_at'));
   S.billing = await rpc('my_billing').catch(() => null);
@@ -349,12 +350,15 @@ async function payroll(root, periodId) {
     ]);
     items.forEach((i) => { i.full_name = name(i.employee_id); });
     items.sort((a, b) => a.full_name.localeCompare(b.full_name));
+    const viaPM = S.business.payout_provider === 'paymongo';
     const pay = h('button', { class: 'btn primary block', onclick: () => busy(pay, async () => {
-      if (!confirm('Pay out this cutoff? EWA is recovered first, then each net pay is sent (simulated).')) return;
-      const r = await payout.settlePayroll({ periodId: period.id });
-      toast(r.already_paid ? 'Already paid' : `Paid ${r.payouts} workers · ${peso(r.total_paid)}${r.held ? ` · ${r.held} on hold (no account)` : ''}`, 'ok');
+      if (!confirm(`Pay out this cutoff? EWA is recovered first, then each net pay is sent (${viaPM ? 'PayMongo test mode' : 'simulated'}).`)) return;
+      const r = await payout.settlePayroll({ periodId: period.id, viaPaymongo: viaPM });
+      const failed = (r.sent || []).filter((x) => x.status === 'failed').length;
+      toast(r.already_paid ? 'Already paid' : `Paid ${r.payouts} workers · ${peso(r.total_paid)}${r.held ? ` · ${r.held} on hold (no account)` : ''}${failed ? ` · ${failed} failed, see Payouts` : ''}`, failed ? 'warn' : 'ok');
+      if (r.send_error) toast('PayMongo: ' + r.send_error + '. Open Payouts → Send pending to try again.', 'bad');
       payroll(root, period.id);
-    }) }, 'Pay out (simulated)');
+    }) }, viaPM ? 'Pay out via PayMongo (test)' : 'Pay out (simulated)');
     fill(body, 
       payrollTable(items, period.status === 'paid' ? 'Paid' : 'Locked'),
       period.status === 'locked' ? h('section', { class: 'card' }, pay, simulatedBanner()) : null,
@@ -362,7 +366,7 @@ async function payroll(root, periodId) {
         pays.map((p) => h('div', { class: 'list-row' },
           h('div', {}, h('strong', {}, name(p.employee_id), ' · ', peso(p.amount)),
             h('small', {}, `${channelLabel(p.channel)} ${p.account_masked} · `, h('span', { class: 'mono' }, p.reference))),
-          badge(p.status === 'completed' ? 'Sent' : 'On hold', p.status === 'completed' ? 'ok' : 'warn'))),
+          badge(...payoutStatus(p)))),
         simulatedBanner()) : null);
   }
 }
@@ -419,15 +423,26 @@ async function ewa(root) {
       rows.length ? rows.map((r) => h('div', { class: 'list-row' },
         h('div', {}, h('strong', {}, name(r.employee_id), ' · ', peso(r.amount)),
           h('small', {}, `${fmtDateTime(r.requested_at)} · fee ${peso(r.fee)} · earned then ${peso(r.earned_to_date)}`)),
-        badge(r.status === 'disbursed' ? 'To recover' : r.status, r.status === 'settled' ? 'ok' : 'warn'))) : empty('None yet.')));
+        badge(r.status === 'disbursed' ? 'To recover' : r.status === 'rejected' ? 'Failed · not deducted' : r.status, r.status === 'settled' ? 'ok' : 'warn'))) : empty('None yet.')));
 }
 
 // ---------------------------------------------------------------- Payouts ledger
 async function payoutsView(root) {
+  if (S.business.payout_provider === 'paymongo') await payout.refresh().catch(() => null); // pick up PayMongo results
   const rows = await must(sb.from('payouts').select('*').eq('business_id', S.business.id).order('created_at', { ascending: false }).limit(200));
   const sum = (k, f) => rows.filter(f).reduce((s, r) => s + Number(r[k]), 0);
+  const viaPM = S.business.payout_provider === 'paymongo' || rows.some((r) => r.provider === 'paymongo');
+  const waiting = rows.filter((r) => r.provider === 'paymongo' && r.status === 'pending');
+  const act = (label, fn) => { const b = h('button', { class: 'btn small', onclick: () => busy(b, async () => {
+    const r = await fn(); const n = r.results?.length || 0;
+    toast(n ? `${n} updated` : 'Nothing to update', 'ok'); payoutsView(root);
+  }) }, label); return b; };
   fill(root, 
     simulatedBanner(),
+    viaPM ? h('section', { class: 'card' }, h('h3', {}, 'PayMongo'),
+      h('p', { class: 'fine' }, `Payouts for this account go through ${providerLabel(S.business.payout_provider)}. `,
+        waiting.length ? `${waiting.length} waiting for PayMongo.` : 'Nothing waiting.'),
+      h('div', { class: 'chips' }, act('Send pending', () => payout.send()), act('Refresh status', () => payout.refresh()))) : null,
     h('div', { class: 'stats' },
       h('div', { class: 'stat' }, h('small', {}, `${EWA_NAME} sent`), h('strong', {}, peso(sum('amount', (r) => r.kind === 'ewa')))),
       h('div', { class: 'stat' }, h('small', {}, 'Salaries sent'), h('strong', {}, peso(sum('amount', (r) => r.kind === 'payroll' && r.status === 'completed')))),
@@ -436,8 +451,11 @@ async function payoutsView(root) {
       rows.length ? rows.map((r) => h('div', { class: 'list-row' },
         h('div', {}, h('strong', {}, r.kind === 'ewa' ? EWA_NAME : 'Salary', ' · ', name(r.employee_id), ' · ', peso(r.amount)),
           h('small', {}, `${fmtDateTime(r.created_at)} · ${channelLabel(r.channel)} ${r.account_masked} · fee ${peso(r.fee)} · `,
-            h('span', { class: 'mono' }, r.reference))),
-        badge(r.status === 'completed' ? 'Sent' : r.status, r.status === 'completed' ? 'ok' : 'warn'))) : empty('No payouts yet.'),
+            h('span', { class: 'mono' }, r.reference),
+            r.provider_transfer_id ? h('span', { class: 'mono' }, ` · ${r.provider_transfer_id}`) : null,
+            r.failure_reason ? h('span', { class: 'bad-text' }, ` · ${r.failure_reason}`) : null)),
+        h('div', { class: 'chips' }, badge(...payoutStatus(r)),
+          r.status === 'failed' && r.kind === 'payroll' ? act('Send again', () => payout.retry(r.id)) : null))) : empty('No payouts yet.'),
       h('p', { class: 'fine' }, 'Every payout carries an idempotency key, so a double tap or a retry cannot pay twice.')));
 }
 
