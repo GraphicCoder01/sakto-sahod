@@ -199,3 +199,6 @@ ol.steps { margin: .3rem 0 0; padding-left: 1.2rem; line-height: 1.6; font-size:
 .note.bad-note { background: var(--bad-soft); color: var(--bad); }
 .chip.on { background: var(--brand); color: #fff; border-color: var(--brand); }
 .danger-text { color: var(--bad); }
+.bill-block { border-bottom: 2px solid var(--line); padding-bottom: .3rem; margin-bottom: .3rem; }
+.list-row.sub { padding: .3rem 0 .3rem 1rem; border-bottom: 0; }
+.note:not(.warn):not(.bad-note) { background: var(--info-soft); color: var(--info); }
